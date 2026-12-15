@@ -2,9 +2,10 @@
 // runs out, and its button uses the one that runs out first, as MiniMax's
 // console and MiniMax Code list and use them (/backend/account/reset_card).
 // The replies are shaped as MiniMax Code's own SDK and usage page read
-// them; nothing here has been asked of a real account.
+// them, and one list is a real account's (testdata).
 import "./nonet.mjs"
-import { afterEach, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { MiniMaxCodeAuthPlugin, MiniMaxCodeGlobalAuthPlugin, _internal } from "./index.mjs"
 import { fakeMiniMax, json } from "./fake.mjs"
 
@@ -56,6 +57,30 @@ test("an M Plan's card counts its resets, the one that runs out first first, and
   expect([asked.query.get("page"), asked.query.get("size")]).toEqual(["1", "20"])
   // reading the card uses nothing
   expect(f.seen.some((r) => r.path.endsWith("/use"))).toBe(false)
+})
+
+// The China site's list as an M Plan holding one card got it on
+// 2026-12-15 at 15:18:31 UTC, byte for byte but for card_id and out_biz_no.
+// The card has no status. That account had used 3 cards in the 30 days
+// before and one had run out on 12-12, and none of them was listed.
+test("a real list reply is counted, and its card used as it came", async () => {
+  const reply = readFileSync(new URL("./testdata/reset-card-list-cn-2026-12-15.json", import.meta.url), "utf8")
+  setSystemTime(new Date("2026-12-15T15:18:31Z"))
+  try {
+    f = fakeMiniMax()
+    account(f)
+    f.route("GET /backend/account/reset_card/list", () => new Response(reply, { headers: { "content-type": "application/json; charset=utf-8" } }))
+    f.route("POST /backend/account/reset_card/use", () => json({ outcome: "SUCCESS", base_resp: ok }))
+    const hooks = await MiniMaxCodeAuthPlugin({ client: {}, magpie: { cardActions: true } })
+    const u = await hooks.auth.usage(async () => auth)
+    expect(u.resets).toEqual({ count: 1, until: "2026-12-21T05:23:49.481Z", each: [{ until: "2026-12-21T05:23:49.481Z" }] })
+    expect(u.actions).toEqual([_internal.RESET_ACTION])
+    await hooks.auth.action(async () => auth, {}, { id: "reset" })
+    expect(f.seen.filter((r) => r.path === "/backend/account/reset_card/use").map((r) => r.json))
+      .toEqual([{ source_type: "mcode_inner_privilege", out_biz_no: "redacted".repeat(8) }])
+  } finally {
+    setSystemTime()
+  }
 })
 
 test("OpenCode, which has no card buttons, gets the count alone", async () => {
