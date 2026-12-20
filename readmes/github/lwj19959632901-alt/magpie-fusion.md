@@ -6,11 +6,21 @@
 看板、独立验收、顾问审阅——借用客户端原生工具执行读写与 shell，最后自己产出
 Anthropic Messages 响应（Anthropic 默认恒等方言，OpenAI 兼容走 `client-codec`）。
 
-- 版本：`0.19.0`（对外名称 **Weave**；仓库/包名 `magpie-fusion`、provider id
+- 版本：`0.20.0`（对外名称 **Weave**；仓库/包名 `magpie-fusion`、provider id
   `fusion`、模型前缀 `fusion/*`、数据目录 `~/.magpie-fusion` 与 SQLite 结构保持
   兼容，旧用户零迁移。）
 - 运行时：Node.js ≥ 22.5（使用内置 `node:sqlite`，零第三方依赖）
 - 许可证：Apache-2.0
+
+## 0.20.0 全栈优化（2026-12-20）
+
+针对 Magpie 0.1.6912–0.1.6923 复核（该区间插件侧仅新增文件夹型插件发现 `magpie-plugin.json`，插件运行时契约、`also` 路由与协议映射无变化；0.1.6923 release 仅 TUI 渲染改动（tuidrive 屏幕读取优化）；隔离网关按最新 release 0.1.6923 实测）：
+
+- **OpenAI Responses 原生协议**：每个模型在原有 `npm: "@ai-sdk/anthropic"`（Anthropic Messages）之上声明 `also: ["@ai-sdk/openai"]`，Magpie 将 `/v1/responses` 原样 relay 到插件 `fetch`；`/v1/models` 的 `fusion/auto.native_endpoints` 同时出现 `/v1/responses` 与 `/v1/messages`。新增 `gateway/responses-codec.mjs`：请求归一化（`instructions` / `input` / `tools` / `function_call` / `function_call_output` / `max_output_tokens`）、非流式 Responses JSON、SSE 事件流（`response.created` / `in_progress` / `output_item.*` / `content_part.*` / `output_text.*` / `function_call_arguments.*` / `completed` / `failed`，`sequence_number` 单调递增）、Responses 错误信封与取消/499/503/500 处理；方言识别优先级为显式头/body → Responses 标记 → OpenAI 标记 → 路径（`/responses`、`/chat/completions`）→ Anthropic 默认。宿主不支持 `also` 或未声明时，`/v1/responses` 仍走 Magpie 翻译回 Anthropic 的兼容路径（已实测）。不声明 `compaction` / `seals`（Weave 不实现该能力）。
+- **三模式显式面板入口**：Weave 面板顶部新增 Fusion / Swarm / Advisor 三张模式卡片：显示每模式状态（未配置 / 已保存 / 草稿）、该模式已保存或草稿组合及调用 id `fusion/<id>`，点击定位编辑；仅当该模式尚无具名组合时提供「一键创建」草稿（克隆 auto 或首个可用组合的角色模型，新 id 同面板会话内永不复用，保存后才生效）。组合行内 workflow 由下拉改为三选一分段控件；新增未保存更改提示、重置二次确认、加载中状态与窄屏布局。
+- **控制服务与引擎生命周期**：控制服务 `probeFusionService` 总超时覆盖连接/响应/慢速响应体；控制页模板结构自检、只对 JSON API 放开 `Origin: null`、错误信息脱敏、请求体中止/过大处理。引擎 `dispose()` 幂等且拒绝新租约（503）、中止活跃回合并按有界 drain 等待后强制关闭；租约在 `onSettled` 释放；配置签名包含 `leadModel` / `workerModel` / `pairs`，仅选项变化即重建引擎，路由推导缓存按签名复用；控制服务端口校验 fail-fast、元数据写失败不阻断、占用时健康探测/只读 standby、指数退避重试；流式 SSE 边界、迟到 JSON 错误、中止 499、通用 500 文案、响应头与 content-length 重算。
+- **后端可靠性**：协调器中止与逐出安全；会话桥取消判定与 CoW 下游修复；存储幂等上限、状态缓存、索引、`PAUSED` opt-in 与 `error` 列；pairs/models 缓存 revision TTL、`engineCacheKey` 防碰撞、模型刷新 close 中止；LLM SSE 增量解析改为游标扫描。
+- **验证**：见下方「测试」；隔离 Magpie 0.1.6923 真机冒烟 10/10（Anthropic 非流式/流式回归、Responses 非流式/流式、多段上游文本合并、工具调用/结果往返、流式工具调用、错误信封）。
 
 ## Magpie 网关流式提交适配（0.19.0）
 
@@ -188,9 +198,10 @@ magpie plugin login fusion
 
 **切换方式**：
 
-1. **Weave 面板**（供应商编辑页，推荐）：每行选 Fusion / Swarm / Advisor，角色标签
-   与条件字段随之切换（Advisor 显示模式/每 N 步，Swarm 显示最大并发/验证者模型），
-   保存走热保存，下一条请求生效。
+1. **Weave 面板**（供应商编辑页，推荐）：顶部三张 Fusion / Swarm / Advisor
+   模式卡片可直接定位已有组合或一键创建对应模式草稿；每行用分段控件选
+   Fusion / Swarm / Advisor，角色标签与条件字段随之切换（Advisor 显示模式/每 N 步，
+   Swarm 显示最大并发/验证者模型），保存走热保存，下一条请求生效。
 2. **直接编辑 `~/.magpie-fusion/pairs.json`**（或 `options.pairs`），`auto` 行同样
    支持 `workflow`/`workflowOptions`。
 3. **CLI**：
@@ -250,8 +261,9 @@ node --test test/*.test.mjs                         # 引擎/工作流层
 cd gateway/plugin && node --test test/*.test.mjs    # 插件层
 ```
 
-0.19.0 实测（2026-12-20）：引擎/工作流层 `350/350` 通过，插件层 `269/269` 通过，
-`git diff --check` 干净。
+0.20.0 实测（2026-12-20）：引擎/工作流层 `412/412` 通过，插件层 `331/331` 通过，
+`git diff --check` 干净；隔离 Magpie 0.1.6923 真机冒烟 `10/10` 通过（Anthropic 与原生
+Responses JSON/SSE、多段上游文本合并、工具往返、流式工具调用、错误信封）。
 
 ## 状态
 
