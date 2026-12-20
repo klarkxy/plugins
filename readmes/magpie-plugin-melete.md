@@ -6,7 +6,7 @@
 
 Reflect on how you work with AI. After installing, open Melete Debrief in the Magpie sidebar.
 
-The interface and in-app changelog are available in nine languages, including Korean (한국어).
+The interface and in-app changelog are available in nine languages.
 
 **In your AI agent chat, say**
 
