@@ -4,13 +4,15 @@
 
 | provider | 站点 | 能做什么 |
 | --- | --- | --- |
-| `modelscope-cn` | `modelscope.cn` | 调模型、魔粒用量卡、每日签到 |
+| `modelscope-cn` | `modelscope.cn` | 聊模型、画图（文生图 / 图生图改图）、魔粒用量卡、每日签到 |
 | `modelscope-ai` | `modelscope.ai` | 同上；账号要先在站点绑定阿里云，否则一律 403 |
 
 模型目录、上下文窗口、图片能力、思考档位、魔粒倍率，全部来自仓库根目录的
 `catalog.json`，由 `scripts/sync-catalog.mjs` + `scripts/measure-rates.mjs` 探测生成；
-用户主动点「获取模型 / 重新获取模型」时，插件会对没见过的新模型探测一次，结果永久
-写进 `learned.json`。源码里没有手写的模型表。
+用户主动点「获取模型 / 重新获取模型」时，插件会对目录里还没见到的模型探测一次，并把结果
+永久写进 `learned.json`——但**只有旧版本探测留下的结论（没有 `probeV` 标记）会被重测一次**，
+测过就不再探。源码里没有手写的模型表。画图模型（`/v1/models` 不列）同样靠免费的公开
+接口发现，结果缓存在 learned 的 `media` 里（带 `version` 发现版本号），见下文。
 
 ## 安装
 
@@ -58,9 +60,9 @@ Magpie 的徽章统一显示 `1M` 而不是 `1.0M`。
 | `modality`（收不收图） | 模型页 `/api/v1/models/<id>` 的 `Data.Tasks` pipeline 标签 + 模型卡 `ACCEPTS_VISION` | 免费 |
 | `ctx`（声明窗口） | 仓库 `config.json` 的 `max_position_embeddings` | 免费 |
 | `ctxReal`（真实上限） | 发一个超长请求，读报错里的 `Range of input length should be [1, 258048]`；被拒的请求不计费 | 免费 |
-| `status`（能不能调） | 一次 `max_tokens: 16` 的 chat | 1–2 魔粒/个 |
-| `reasoning`（是否思考） | 同一次 chat 里有没有 `reasoning_content` / `reasoning_tokens` | 0，复用上面 |
-| `efforts`（档位） | 传 `reasoning_effort: "__probe__"`，网关 400 回 `must be one of: …` | 免费 |
+| `status`（能不能调） | 一次 chat：同步脚本先用统一探针（带非法 `reasoning_effort`），400 枚举即判思考模型且免费；探针回 200 的模型才真跑一次 | 0（400 枚举）或 1 次 |
+| `reasoning`（是否思考） | 400 枚举 → 是；200 → 看响应里有没有 `reasoning_content` / `reasoning_tokens` | 0，复用上面 |
+| `efforts`（档位） | 统一探针 `reasoning_effort: "__probe__"`，网关 400 回各家格式的枚举 | 免费 |
 | `rate`（魔粒倍率） | 最小请求 + 当天账单 `SPEND_CONFIRM` 里 `model_tier` 的 count 差值 | 1 次调用 |
 
 ### 状态：什么算「下架」
@@ -79,8 +81,45 @@ Magpie 的徽章统一显示 `1M` 而不是 `1.0M`。
 用。标成下架会让用户换了账号之后仍然看不见这个模型。只有 `gone` 和 `unsupported`
 才是模型侧真的没了。
 
-兜底列表（未登录或 `/v1/models` 拉不到时用的那份）只收 `ok` / `limited` / `unknown`。
-当前规模：国内站 40 个条目、20 个进兜底；国际站 38 个条目、13 个进兜底。
+兜底列表（未登录或 `/v1/models` 拉不到时用的那份）只收 `ok` / `limited` / `unknown`，
+再加上画图模型。
+
+### 画图模型（文生图 / 图生图）
+
+魔搭 `/v1/models` 只列聊天模型（外加一两个老图生图模型），真正的文生图模型
+（Qwen-Image、Z-Image、FLUX.2 等）不在里面。插件用三个**公开、免费**的接口动态发现：
+
+| 接口 | 用途 |
+| --- | --- |
+| `PUT {site}/api/v1/dolphin/models`（任务筛 `text-to-image-synthesis` / `image-to-image`，限定 API-Inference 可用） | 按热度拿候选 |
+| `GET {site}/api/v1/inference/list_model_providers?ModelId=<id>` | `EstimatedMagicGrainCost`（每次几魔粒）、`CostTier` |
+| `GET {site}/api/v1/inference/<id>/api_inference_example` | `InferenceType` 与示例里有没有 `image_url` → 是否支持图生图/改图 |
+
+- 过滤掉 LoRA、Checkpoint、无标签的第三方转存；按热度最多取 12 个，加上 catalog
+  里已知 `modality: "image"` 的模型（如 `/v1/models` 里的 `Qwen-Image-Edit`，不占 12 个名额）。
+- 全程 0 魔粒，不硬编码 id。结果写进 `learned.json` 的 `sites.<id>.media`：
+  `{ version: DRAWER_VERSION, scannedAt, drawers: [{ id, kind, edit, rate, tier, tasks }] }`。
+  改过筛选/读取逻辑就抬 `DRAWER_VERSION`，旧记录会在下次列模型时自动重新发现一次。
+- 普通列模型：已经有当前版本记录就直接用；没有就后台发现并最多等 4.5 秒，超时先返回
+  `catalog.json` 里的预缓存（`sites.<id>.drawers`）。新用户第一次访问模型列表就会触发。
+- 用户点「重新获取模型」（`refresh: true`）：画图模型和聊天模型探测一起重跑，最多等 12 秒，
+  仍然免费。老用户升级后不需要额外操作，点一次「重新获取模型」或第一次列模型就会补上。
+- 画图模型以 `capabilities.output = { text: false, image: true }` 报给 Magpie，只进画图
+  入口；`tag` 标「文生图 / 文生图/改图 / 图生图/改图」，`rate` 是发现时读到的每次魔粒。
+
+发图 / 改图时 Magpie 会打插件的 `loader.fetch`（`/images/generations` JSON 或
+`/images/edits` multipart，`model` 已被换成上游完整 id）：
+
+1. 把请求翻成魔搭 API-Inference：`POST {base}/images/generations`，带
+   `X-ModelScope-Async-Mode: true`，body 只留 `model` / `prompt` / `size`（非 auto 时）/
+   `image_url`（改图，图片转 data URL 数组）。魔搭不认 `n`，要几张就串行建几次任务。
+2. 启动响应哪怕写 `task_status: SUCCEED` 也不一定有图，继续轮询
+   `GET {base}/tasks/{task_id}`（`X-ModelScope-Task-Type: image_generation`），直到
+   `output_images` / `images[].url` 出现或 FAILED。
+3. 同一账号同时只收一个画图任务（`user queue is full` / 429），按站点 + 令牌串行，
+   忙时 3s / 8s / 15s 退避，轮询间隔 2s，单任务最长 10 分钟。
+4. 返回 OpenAI 形状 `{ data: [{ url }], usage: { credit: 单张成本 × 张数 } }`，失败返回可读
+   JSON 错误；401/402/403/429 沿用登录/余额/限流状态标记。
 
 ### 用户点「获取模型」时才探测
 
@@ -88,21 +127,28 @@ Magpie 的徽章统一显示 `1M` 而不是 `1.0M`。
 `catalog.json` + `learned.json`，**不发 chat、不探档位、不轮询账单，0 魔粒**。
 
 只有用户在 Magpie 里点「获取模型 / 重新获取模型」（宿主传 `refresh: true`）时，
-对 catalog 里没有、且 `learned.json` 里没有 `testedAt` 的模型做一次探测：
+才对「catalog 里没有、且 learned 里没有当前 `probeV` 标记」的模型并发探测——每个
+模型只发**一次** chat，统一探针：带一个非法的 `reasoning_effort: "__probe__"`，看
+网关怎么回：
 
-- 模型页的 pipeline、仓库的 `config.json` 窗口（两个免费 GET）；
-- 一次 `max_tokens: 4` 的 chat（1–2 魔粒），确认能不能调、是不是思考模型；
-- 只有这次 chat 返回 HTTP 200 才把 `testedAt` 和结果永久写进 `learned.json`；
-  超时、断网、401/429/400/5xx 不算测过，下次手动获取模型还会再试；
-- 同一笔 chat 前后读账单算出倍率（免费 GET）；
-- 思考模型再发一次非法 `reasoning_effort` 拿网关的 400 枚举（不扣费），模型卡只当兜底。
+| 探针结果 | 说明 | 花魔粒 | reasoning | 推理档位 |
+| --- | --- | --- | --- | --- |
+| 400 + 档位枚举 | 网关认 `reasoning_effort`、拒了非法值（没走到推理） | 0 | true | 枚举（过滤掉 `ultra`） |
+| 200 | 网关忽略该字段，真跑了一次推理（`max_tokens: 4`） | 最多 1 次 | 看响应里有没有 `reasoning_content` / `reasoning_tokens`（含流式 `delta` 与 `completion_tokens_details`） | 拿不到枚举 → 模型卡兜底，没有就留空 |
+| 500 / 超时 / 401 等 | 没有结论 | — | 不写标记 | 下次点「获取模型」再试 |
 
-**每个模型只测一次**：写过 `testedAt` 后，无论之后再点多少次「获取模型」都不会重测；
-catalog 里已有的模型永远不在运行时探。没有任何过期、定时重试或冷却时间。
-
-不只是「获取模型」：如果新模型在模型旁「测试」或正常对话里真实拿到了 HTTP 200
-（同样扣了魔粒），插件也会立刻记成已测并写入 `testedAt`，再免费补窗口、模态、
-思考能力、倍率和档位；之后点「获取模型」不会对它再发一次 chat。
+- 400 枚举认各家文案：`must be one of: '…'`、星尘的 `reasoning_effort仅支持"…"`、
+  pydantic 的 `Input should be '…'`、MiniMax 的 `(allowed: …)`；`ultra` 一律不收
+  （Magpie 会把 ultra 折成 max 发给上游）。
+- 只有明确结论（200，或 400 且解析出档位枚举）才写 `testedAt`；200 的模型顺带用
+  前后账单差值算倍率（免费 GET），同时补模型页 pipeline 和 `config.json` 窗口。
+- **旧版探测逻辑**（靠 200 响应里有没有 `reasoning_content` 判断，写下的记录没有
+  `probeV`）留下的结论不可信：用户升级后**第一次点「获取模型」会按新探针重测一次**；
+  当前版本写下的记录带 `probeV: 2`，之后无论再点多少次都不重测。
+- 不只是「获取模型」：新模型在模型旁「测试」或正常对话里拿到 HTTP 200 也算测过
+  （`noteSuccessfulCall`），写 `probeV: 2` 并免费补窗口、模态、倍率和档位（思考模型
+  再发一次档位探针）；之后点「获取模型」不会对它再发 chat。
+- catalog 里已有的模型永远不在运行时探。没有任何过期、定时重试或冷却时间。
 
 一次点击会并发探测所有未测的新模型，不设每次几个的上限；完成一个立刻落盘一个。
 即使超过 Magpie 约 20 秒的等待，剩余探测也会在插件进程里继续跑完，下次列模型自动
@@ -121,6 +167,7 @@ npm run sync                                  # 两站；7 天内测过的沿用
 npm run sync -- --fresh                       # 全部重测
 npm run sync -- --free                        # 只拉免费属性，不花魔粒
 npm run sync -- --cn                          # 只扫国内站（--ai 只扫国际站）
+node scripts/sync-catalog.mjs --only-drawers  # 只刷新 catalog.json 里的画图模型预缓存（免费）
 node scripts/sync-catalog.mjs --only "Qwen/Qwen4-35B-A3B" --fresh
 
 npm run rate                                  # 只测 status=ok 且还没有 rate 的模型
@@ -162,7 +209,7 @@ sync 每测完 3 个模型落盘一次，rate 每测成一个就写回；中途�
 | --- | --- | --- |
 | `vision` | pipeline `image-text-to-text`，或模型卡写 accepts images | 收图，出文本 |
 | `text` | pipeline `text-generation` | 只说自己是文本模型，不硬写「不收图」 |
-| `image` | pipeline `image-to-image` | 只出图；`output.text: false`，从聊天列表摘掉，只在画图入口出现 |
+| `image` | catalog `modality: image` 或画图模型发现结果 | 只出图；`output.text: false`。发现结果带 `input.image: true`（能改图）时也收图，否则只收文字提示词 |
 
 **不要用「发张图试试」判断。** 给纯文本的 `XingChen-AGI/Xing4.1-Preview` 发一张
 32×32 红图，它返回 200 并正常聊天，只是完全没看图——网关不校验，模型也不报错。
@@ -171,11 +218,13 @@ sync 每测完 3 个模型落盘一次，rate 每测成一个就写回；中途�
 
 `reasoning` 和 `efforts` 都只信实测。档位是从网关的 400 里读出来的：传一个不存在的
 值，它会把该模型的合法枚举原样列出来。每个模型还不一样——`Qwen3.8-Flash-Next` 是 7 档
-（没有 `off`），`Qwen4` 是 8 档，`Qwen3.5` 系是 6 档。
+（没有 `off`），`Qwen4` 是 8 档（含 `ultra`，但插件不收 ultra），`Qwen3.5` 系是 6 档，
+星尘 `Xing4.0` 是 7 档（`none…max`，无 `xhigh`），`MiniMax-M1-80k` 是 5 档（`low…max`）。
 
 档位用 OpenCode 的写法 `{ <档位>: { reasoningEffort: <档位> } }`，由
 `@ai-sdk/openai-compatible` 发成 `reasoning_effort`。没有枚举、模型卡也没写的 id 不猜：
-`variants` 留空、`reasoning` 不写 true。填了上游不认的档位，用户选「high」实际还是
+`variants` 留空。对 200 的模型（网关忽略 `reasoning_effort`，它们多半把思考写在
+`content` 里）即便模型卡写了档位也不画——填了上游不认的档位，用户选「high」实际还是
 默认档——比没有更糟。
 
 ## 魔粒倍率
@@ -183,8 +232,9 @@ sync 每测完 3 个模型落盘一次，rate 每测成一个就写回；中途�
 官方只给三档价：轻量 0.5、主流 1、旗舰 2 魔粒/次，但没有「哪个模型属于哪档」的接口。
 模型详情里没有价格字段，页面上那句「预计消耗魔粒」是前端算的。
 
-所以这张表也是测出来的：打一次 `max_tokens: 1` 的最小请求，读当天账单，看哪个
-`model_tier` 的 `count` 加了 1，`total_amount / count` 就是单价。
+所以这张表也是测出来的：sync 时用统一探针的前后账单差值算，`measure-rates.mjs` 打一次
+`max_tokens: 1` 的最小请求，读当天账单，看哪个 `model_tier` 的 `count` 加了 1，
+`total_amount / count` 就是单价。
 
 运行时 `enrich` 会复用新模型那次探活的调用，前后读两次账单把倍率一起读出来；
 批量补测用 `npm run rate`。没测到（401、`unsupported`、并发导致账单归因不了）的
@@ -200,6 +250,8 @@ sync 每测完 3 个模型落盘一次，rate 每测成一个就写回；中途�
 - 非流式：直接改响应 JSON 的 `usage`
 - 流式：补 `stream_options.include_usage`，改最后那块 usage
 - 只写 2xx；没测过单价的模型留空，不猜
+- 画图任务按次计费：成功返回里写 `usage.credit = 每次成本 × 张数`（成本来自发现接口，
+  不额外记账）
 
 ## 用量卡
 
@@ -247,17 +299,23 @@ ModelScope 没有签到接口。`GET /api/v1/users/login/info` 本身就是一�
 node --test
 ```
 
-36 个用例。单元测试覆盖北京时间换算、账单汇总与分桶、用量卡三种形态、状态映射、窗口
-优先级、档位顺序（网关枚举与模型卡两条路）、倍率差值归因、learned 合并、兜底筛选和两个
-provider 的钩子形状；另有 1 个 catalog 完整性检查，以及 4 个端到端（本地假站点，跑通
-签到→到账→用量卡→模型列表、只有 200 才算测过、模型旁测试/正常对话成功也记为已测，
-和 401 标记过期）。
+49 个用例。单元测试覆盖北京时间换算、账单汇总与分桶、用量卡三种形态、状态映射、窗口
+优先级、档位顺序（各家 400 枚举格式与模型卡两条路）、倍率差值归因、learned 合并与
+`probeV` 重测判定、兜底筛选和两个 provider 的钩子形状；画图部分覆盖候选过滤、发现与成本
+/改图识别、种子模型、`modelsFor` 合并与刷新、catalog 兜底、异步任务轮询与队列/退避、
+`/images/edits` multipart 转 data URL、失败错误、画图缓存落盘与重启恢复；另有 1 个
+catalog 完整性检查，以及 5 个端到端（本地假站点，跑通签到→到账→用量卡→模型列表 + 统一
+探针并发探测且只花非思考模型的魔粒、500 不写标记下次再试、模型旁测试/正常对话成功也
+记为已测、旧版 learned 记录升级后重测一次、401 标记过期）。
 
 ## 排错
 
 | 现象 | 原因 |
 | --- | --- |
 | 模型列表比预期少 | `catalog.json` 缺失或太久没同步，跑一次 `npm run sync` |
+| 画图模型没出现或没有 tag / 魔粒数 | 点一次「重新获取模型」免费重发现；仍是旧结果就查 `learned.json` 里 `media.version`，或跑 `node scripts/sync-catalog.mjs --only-drawers` 更新预缓存 |
+| 画图报「user queue is full」/ 429 | 魔搭同一账号同时只收一个绘画任务，插件已串行并自动退避（3s/8s/15s）；多次并发提交时等前一张画完 |
+| 画图任务一直在转圈 | 魔搭免费队列有时要排几分钟；插件最多等 10 分钟，客户端取消会中止轮询 |
 | 某个模型点了 401/403 | 这把令牌没被授权，`catalog.json` 里是 `blocked`；换账号或重扫 |
 | 卡片只有「合计」，没有今日发放 | 账单读不到（风控或网络），余额是好的 |
 | 签到报「被魔搭风控拒绝（HTTP 403）」 | 站点风控；`failed` 半小时后重试，别频繁手动点 |
@@ -267,4 +325,4 @@ provider 的钩子形状；另有 1 个 catalog 完整性检查，以及 4 个�
 
 - 不自动注册账号、不绕过验证码、不破解风控
 - 不读取或修改其他插件的凭据
-- 不把 `/v1/models` 里的条目当成「一定能调用」——40 个条目里 20 个调不动，就是实测出来的反例
+- 不把 `/v1/models` 里的条目当成「一定能调用」——40 多个条目里近一半调不动，就是实测出来的反例
