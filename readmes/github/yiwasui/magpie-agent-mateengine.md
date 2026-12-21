@@ -1,5 +1,7 @@
 # magpie-agent-mateengine
 
+**English** | [简体中文](README.zh-CN.md)
+
 A [Magpie](https://github.com/yetone/magpie) agent plugin that adds **Mate Engine** to Magpie's Agents page. Pick a model in Magpie and the plugin writes it into Mate Engine's `ai.json`; Mate Engine talks to Magpie's OpenAI-compatible gateway.
 
 Mate Engine is a Unity desktop pet. This plugin targets the Linux port with the modular AI client (the `MateEngine.AI` module), which reads `ai.json` instead of a hard-coded local Ollama endpoint.
@@ -55,12 +57,13 @@ Mate Engine reads `ai.json` on every message, so switching models does not requi
 ## Requirements
 
 - Magpie with agent-plugin support (this plugin was developed against 0.1.6651).
-- A Mate Engine build with the OpenAI-compatible AI module (the `Mate Engine Linux Port` fork that reads `ai.json`). The upstream/local-Ollama-only build does not read `ai.json`.
+- A Mate Engine build with the OpenAI-compatible AI module (the `MateEngine.AI` module that reads `ai.json`). The upstream/local-Ollama-only build does not read `ai.json`. My personal changes layer is [Mate-Engine-Cachy](https://github.com/yiwasui/Mate-Engine-Cachy).
 
 ## Files
 
 - `package.json` — npm metadata with `"magpie": {"agent": "./mateengine.agent.js"}`.
 - `mateengine.agent.js` — the agent descriptor and `connect()` mapping; runs in Magpie's moejs runtime.
+- `README.zh-CN.md` — Simplified Chinese README.
 
 ## License
 
