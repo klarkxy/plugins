@@ -192,6 +192,7 @@ Get-Content "$s\codex-watch.log" -Tail 30
 | 皮肤没生效，状态显示 `injector=stale` | Codex 更新或重启后身份变了；点「刷新」，等待插件自动重建注入器 |
 | 任务栏显示蓝色徽章图标 | Codex 没走包激活启动；用插件创建的 `Codex` 快捷方式重新启动 |
 | 页面加载市场失败 | 网络不可达或 dreamskin.cc 暂时不可用；稍后点「加载市场」重试 |
+| 从市场安装主题报 `找不到 "ExtractToDirectory" 的重载` | 旧版本用系统自带的解压命令，装在 PowerShell 7 的模块环境里就会失败；1.1.7 起插件自带解压实现，并让子进程只加载 Windows PowerShell 模块 |
 | 本地主题列表为空 | 首次自举未完成；确认官方 Store 版 Codex 已安装，再重启 Magpie |
 | Codex 关闭后打不开 | 查看 `launch.log` 中是否出现 `waiting`；启动器会等待旧实例释放配置目录锁 |
 
@@ -212,13 +213,15 @@ $env:CODEX_DREAM_SKIN_HEALTH_MS = "3000"
 ```text
 index.mjs                 Magpie 插件入口，负责拉起后台 worker
 worker.mjs                长活进程：自举、守护、命令处理、状态发布和健康自检
+psenv.mjs                 给子进程挑选 PowerShell 模块路径
+proclive.mjs              worker 锁的存活判断
 page/                     管理页面
 engine/assets/            渲染资产
 engine/scripts/           注入器、启动控制、自举、守护和 Codex 监视脚本
 launcher/                 Codex 启动器和无窗口包装
 themes/                   随插件附带的内置主题
 docs/screenshot.png       README 截图
-tests/                    无头浏览器测试
+tests/                    无头浏览器测试与引擎回归测试
 ```
 
 页面运行在 Magpie 的沙箱 iframe 中，不能直接联网，也没有 Magpie API。它通过 `state.js` 读取状态，通过 `options.request` 提交命令。真正耗时的操作都在独立 worker 里完成，因此 Magpie 重建插件宿主不会中断正在执行的主题切换或注入器恢复。

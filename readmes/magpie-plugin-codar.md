@@ -74,10 +74,17 @@ on a command line when it opens a browser. The page never holds the account's
 token; it calls the plugin, and the plugin calls the vendor.
 
 The captcha script (`codar-web.speedai.com/ct4.js`) executes inside the page
-and can see that path token and the typed phone number — not the account's
-token. It is loaded without an integrity hash on purpose; the content changes
-with every vendor deploy, and a pinned hash would become a silent outage. The
-page's other security headers (`frame-ancestors 'none'`, `base-uri 'none'`,
+and can see that path token, the phone number typed into the form and the SMS
+code once it is typed — the whole document is its DOM. What it cannot see is
+the account's token: no page request carries it and no page field holds it,
+because the plugin makes every vendor call. The SMS code is the credential
+this exposure does reach: it is the vendor's own SMS login code, and a script
+that read it could sign in as the person at the vendor's own page, outside the
+plugin. That is the cost of the vendor's captcha running in this document, and
+the page does not put the account's token anywhere near it. The script is
+loaded without an integrity hash on purpose; its content changes with every
+vendor deploy, and a pinned hash would become a silent outage. The page's
+other security headers (`frame-ancestors 'none'`, `base-uri 'none'`,
 `form-action 'none'`, `object-src 'none'`, `Referrer-Policy: no-referrer`) are
 in `lib/signinpage.mjs`.
 

@@ -2,11 +2,11 @@
 
 **无需 Grok Build（Cursor）订阅也能用**：本插件把 **Magpie** 中配置的模型与路由组接入 Grok Build 的模型菜单，默认隐藏 Grok Build Auto 入口，保留 Grok Build 原有登录与 Tab 补全；也可开启「显示 Grok Build 官方模型」，让官方模型与 Magpie 模型同时可选。
 
-- **当前版本**：`0.3.10`（本地增强版；引擎 `0.2.53`）
+- **当前版本**：`0.3.13`（本地增强版；引擎 `0.2.55`）
 - **适配范围**：Grok Build（Cursor）3.28.x ～ 3.35.4（已适配 3.34.23 / 3.35.4）；控制台会读取本机实际版本，超出范围时标记「未验证」并建议先运行自检
 - **平台支持**：macOS（Apple Silicon 与 Intel x64，LaunchAgent 守护；Intel 引擎从对应 Release 资产按平台下载）、Windows x64（登录自启动用启动文件夹 VBS，被安全软件拦截时自动回退到 `HKCU` Run 注册表项；控制台的「启动 / 重启」经按需计划任务拉起后台，Magpie 更换插件宿主不会影响桥接；0.2.51 起 Agents Window 通过接管开始菜单启动入口注入代理，控制台支持 Windows 运行态诊断；引擎从 win32-x64 Release 资产按平台下载，无需管理员权限即可常驻；首次信任证书需一次管理员确认）与 Linux x64/arm64（systemd 用户单元守护，引擎从 linux-<arch> Release 资产按平台下载；证书写入 Grok Build `argv.json` 与用户 NSS 库，无需 root；无 systemd 用户实例时回退为分离进程）
-- **与上游的关系**：基于 [nodlles/magpie-agent-cursor-bridge](https://github.com/nodlles/magpie-agent-cursor-bridge) `v0.2.2` 与本机 fork 增补；底层引擎直接使用 [kingchen95272025/cursor-byok-enhanced](https://github.com/kingchen95272025/cursor-byok-enhanced)（其本身基于 [leookun/cursor-byok v1.0.1](https://github.com/leookun/cursor-byok/tree/v1.0.1) 归档版的独立分支），构建时固定克隆其对应引擎标签（当前 `engine-0.2.53`），不再对上游打补丁；Linux 适配参考 [Ice0828/magpie-agent-cursor-bridge-linux](https://github.com/Ice0828/magpie-agent-cursor-bridge-linux)
-- **本仓库定位**：公开增强版，GitHub topic 已标记 `magpie-plugin`；可从 Magpie 插件页安装 `github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.10`，也支持本机源码安装
+- **与上游的关系**：基于 [nodlles/magpie-agent-cursor-bridge](https://github.com/nodlles/magpie-agent-cursor-bridge) `v0.2.2` 与本机 fork 增补；底层引擎直接使用 [kingchen95272025/cursor-byok-enhanced](https://github.com/kingchen95272025/cursor-byok-enhanced)（其本身基于 [leookun/cursor-byok v1.0.1](https://github.com/leookun/cursor-byok/tree/v1.0.1) 归档版的独立分支），构建时固定克隆其对应引擎标签（当前 `engine-0.2.55`），不再对上游打补丁；Linux 适配参考 [Ice0828/magpie-agent-cursor-bridge-linux](https://github.com/Ice0828/magpie-agent-cursor-bridge-linux)
+- **本仓库定位**：公开增强版，GitHub topic 已标记 `magpie-plugin`；可从 Magpie 插件页安装 `github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.13`，也支持本机源码安装
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ---
@@ -97,6 +97,9 @@ Grok Build 的 Agent / Composer 默认只认自家订阅与官方后端。通过
 | 官方模型目录上游 4 秒超时并回退缓存/本地目录；出站客户端 10 秒连接超时；HTTP/2 官方模型 Run 经 native-tls + 系统代理流式转发，hudsucker 优先使用系统根证书（issue #52） | ✅ 0.3.9（引擎 0.2.53） |
 | Windows 断开/停止/插件移除自动清理 `agent-env.cmd` 并恢复被接管的开始菜单快捷方式；多候选 `connection.json` 取最新有效文件；自检新增 Windows 系统根证书校验，诊断包识别残留代理/环境/启动入口/未还原 journal（issue #52） | ✅ 0.3.9 |
 | Windows 证书安装 PATH 兼容：PowerShell / certutil / reg 按绝对路径解析，本机 Root 信任改读注册表（不依赖 PowerShell），修复插件宿主 PATH 缺 `WindowsPowerShell\v1.0` 时「安装证书」报 `Executable not found`（issue #53） | ✅ 0.3.10（引擎 0.2.53） |
+| 模型显示名默认保留「模型名 · 供应商」：多个供应商共用同名模型时可区分（如 `DeepSeek V4 Pro · 供应商A` 与 `DeepSeek V4 Pro · 供应商B`），仅去掉末尾模型 ID 段；控制台自定义显示名（别名）原样显示、不自动追加供应商（issue #54） | ✅ 0.3.12（引擎 0.2.55） |
+| 根会话与子代理的大 MCP 目录统一按 8,000 tokens 阈值精简渲染（缺 `GetMcpTools` 的 Ask/Plan/Debug/Multitask 模式自动补工具定义），规则内容去重，避免 `request-context` 不可压缩导致 `context overflow after compaction`；默认 Context 档位跟随模型声明的上下文窗口（1M → 默认 1M，不再固定 200K）（issue #55） | ✅ 0.3.12（引擎 0.2.55） |
+| 控制台启动/重启/自动初始化优先使用已安装的较新安装源，旧 Magpie 插件宿主副本不会再降级后台；旧引擎打不开被新引擎迁移过的 `bridge.db`（`Migration(VersionMissing)`）时明确提示恢复路径并指数退避重试；控制台区分旧插件副本与已安装后台版本 | ✅ 0.3.13（引擎 0.2.55） |
 | 提交信息直连不再误走公共 Tab 服务（修复经桥接生成提交信息 HTTP 525，issue #50）；历史会话图片与工具结果图片解码兼容 Cursor 客户端 `Uint8Array` 等形态，Fork 后纯文本追问不再报 `Cursor message is missing image`，prepare 阶段脱敏诊断、缺失 Blob 重试一次、历史附件不可恢复返回 `failed_precondition`（issue #48） | ✅ 0.3.5（引擎 0.2.50） |
 | 分层自检（代理 / 证书 / 网关 / 模型） | ✅ 0.2.27 |
 | 模型隐藏 / 搜索 / 单模型测试 | ✅ 0.2.27 |
@@ -219,14 +222,16 @@ Grok Build 请求里的 `requested_model.model_id` 是桥接生成的 `model_has
 - 原生桥接读取 `effective.json`，在 `AvailableModels` 响应里返回 Magpie 目录；
 - 默认只发布桥接自己的目录，并写入 `display_configuration` 隐藏 Grok Build 内置的 Auto 入口；
 - **合并模式**（控制台「显示 Grok Build 官方模型」，默认关闭）：同一响应会先透传 Grok Build 官方目录，再追加 Magpie 目录，因此官方模型与 Magpie 模型同时可选；Magpie 模型按 `named_model_section_index` 与 `model_picker_badges` 显示为「Cursor Models」分节中的 `MAGPIE` 角标，官方模型无角标。此时 `display_configuration` 不再注入，Grok Build 的 Auto 视图随官方响应恢复。官方模型请求按 `model_hash` 查表未命中，原样转发 Grok Build 官方并按 Grok Build 订阅计费；Magpie 模型仍走本地引擎。
-- **0.2.4 起** `display_name` 只取 Magpie 模型名的第一段（` · ` 之前），tooltip 仍保留完整 ID：
+- **0.2.54 起**默认 `display_name` 保留 Magpie 模型名的「模型名 · 供应商」完整标签，多个供应商共用同名模型时可凭供应商区分；仅去掉末尾与模型 ID 相同的段（兼容旧目录的三段名），tooltip 仍保留完整 ID；控制台自定义显示名（别名）原样显示，不自动追加供应商：
 
 | Magpie 名称 | 显示名 |
 |---|---|
-| `Opus · routing group` | `Opus` |
-| `Sonnet · routing group` | `Sonnet` |
-| `Fable · routing group` | `Fable` |
-| `Qwen4-Max-Preview · Qoder CN` | `Qwen4-Max-Preview` |
+| `Opus · routing group` | `Opus · routing group` |
+| `Opus · routing group · group/opus` | `Opus · routing group` |
+| `Qwen4-Max-Preview · Qoder CN` | `Qwen4-Max-Preview · Qoder CN` |
+| 控制台别名 `我的 Opus` | `我的 Opus` |
+
+- **0.2.55 起**模型选择器的默认 Context 档位跟随该模型声明的上下文窗口（`effective.json` 的 `context_window_tokens`）：声明 1M 的模型默认变体为 `1m`（压缩预算约 90 万 tokens），500K 默认 `500k`，非标准窗口使用对应数值档位（如 `128000`），未声明窗口仍默认 `200k`；手动选择其他 Context 档位仍生效。升级后若旧会话的模型选择器仍显示 200K，手动切到 1M 或新开会话即可。
 
 ### 2.6 数据与安全
 
@@ -273,7 +278,7 @@ Grok Build 请求里的 `requested_model.model_id` 是桥接生成的 `model_has
 从 Magpie 插件页安装（推荐）——在 **Magpie → Plugins** 添加固定版本地址：
 
 ```text
-github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.10
+github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.13
 ```
 
 从 Magpie 插件页安装或升级后，插件宿主会在首次安装或版本变化时**自动执行初始化并启动后台服务**，无需先手动点「启动」；未配置供应商模型时原生引擎也会以「等待模型」就绪运行，之后在 Magpie 添加供应商并连接模型即可自动热同步。若自动初始化失败，控制台会显示失败原因，可点「启动」重试。也可以在终端手动运行一次包内初始化：
@@ -697,8 +702,8 @@ Windows 的 Grok Build 不会解析登录 shell 环境（日志中的 `resolveSh
 `scripts/build-native.sh` 做的事：
 
 ```text
-1. git clone --branch engine-0.2.53 --depth 1 kingchen95272025/cursor-byok-enhanced
-2. 校验 HEAD == f6992e65f8daa847f262537e30844851ce10df77
+1. git clone --branch engine-0.2.55 --depth 1 kingchen95272025/cursor-byok-enhanced
+2. 校验 HEAD == e30b3fae3a131f80c6c8a4eec11a03dc849d8ce7
 3. cargo build --release --locked -p cursor-server --bin cursor-magpie-bridge
 4. 复制到 bin/，校验 --version 与 integrity.json 的 engineVersion 一致
 5. 重写 integrity.json（version + engine + platforms.darwin-arm64 + engineAssets.darwin-arm64）
@@ -774,8 +779,8 @@ cargo fmt --all && cargo clippy -p cursor-server --all-targets -- -D warnings
 cargo test -p cursor-server
 
 # 2. 提交、提升引擎版本并打标签
-git tag -a engine-0.2.53 -m "cursor-byok-enhanced engine 0.2.53"
-git push origin main engine-0.2.53
+git tag -a engine-0.2.55 -m "cursor-byok-enhanced engine 0.2.55"
+git push origin main engine-0.2.55
 
 # 3. 回到本仓库更新四个构建脚本与 CI 的固定标签/commit
 #    scripts/build-native*.sh、.github/workflows/test.yml
@@ -905,17 +910,17 @@ let payload = if !request.data_binary.is_empty() {
 - 分支依据是**字段是否为空**，不是版本号或 User-Agent。Grok Build 若把 gate 灰度关回去，`data_binary` 为空，自动落回 hex 分支；反之亦然。桥接因此对客户端的灰度回退免疫，也不需要每次升级 Grok Build 后补版本判断。
 - 解码失败转储改为 `.bin`：3.29+ 的载荷不再经过 hex，落原始字节可原样喂给 `protoc --decode` 复现，同时避免“转储内容 ≠ 实际载荷”。
 
-### 5.4 0.2.4：短名只动渲染层
+### 5.4 0.2.4：短名只动渲染层（0.2.54 起保留供应商标签）
 
 模型条目里有三个各司其职的字段，上游把前两个混用了：
 
 | 字段 | 作用 | 增强版取值 |
 |---|---|---|
-| `display_name` | Grok Build 模型选择器的主标签 | `Opus` |
+| `display_name` | Grok Build 模型选择器的主标签 | `Opus · routing group`（0.2.54 起；0.2.4–0.2.53 为 `Opus`） |
 | `tooltip_data` | 悬浮提示 | `Magpie / group/opus` |
 | `model_id` | 请求中的 `model_hash`，决定路由与计费 | 不变 |
 
-上游用 `"${name} · ${id}"` 生成 `display_name`，而 Magpie 的模型名本身已含 ` · routing group`，拼接后成为三段；选择器宽度有限，三段名被截断成难以辨认的前缀。`short_name()` 取第一个 ` · ` 之前的部分——Magpie 的命名约定是 `模型名 · 路由组/提供商`，第一段才是模型本名；名称为空时回退 `id`，保证标签非空。
+上游用 `"${name} · ${id}"` 生成 `display_name`，而 Magpie 的模型名本身已含 ` · routing group`，拼接后成为三段；选择器宽度有限，三段名被截断成难以辨认的前缀。0.2.4 起 `short_name()` 取第一个 ` · ` 之前的部分避免三段长名；0.2.54 起（issue #54）为区分多个供应商共用的同名模型，默认显示名保留完整的「模型名 · 供应商」标签，仅剥离末尾与模型 id 相同的段（如 `Opus · routing group · group/opus` → `Opus · routing group`）；名称为空时回退 `id`，保证标签非空。控制台自定义显示名以 `alias: true` 随目录下发，引擎原样显示（不追加供应商、不剥离任何段）。
 
 `model_id` 参与哈希与路由查表（见 2.4），所以短名改造**只能**停在渲染层。两处原生改动（0.2.3 的解码、0.2.4 的短名）都必须重建二进制并重算 `integrity.json` 摘要，否则安装器的版本配对校验会拒绝加载（见 4.3）。
 
