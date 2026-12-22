@@ -2,11 +2,11 @@
 
 **无需 Grok Build（Cursor）订阅也能用**：本插件把 **Magpie** 中配置的模型与路由组接入 Grok Build 的模型菜单，默认隐藏 Grok Build Auto 入口，保留 Grok Build 原有登录与 Tab 补全；也可开启「显示 Grok Build 官方模型」，让官方模型与 Magpie 模型同时可选。
 
-- **当前版本**：`0.3.6`（本地增强版；引擎 `0.2.51`）
+- **当前版本**：`0.3.10`（本地增强版；引擎 `0.2.53`）
 - **适配范围**：Grok Build（Cursor）3.28.x ～ 3.35.4（已适配 3.34.23 / 3.35.4）；控制台会读取本机实际版本，超出范围时标记「未验证」并建议先运行自检
 - **平台支持**：macOS（Apple Silicon 与 Intel x64，LaunchAgent 守护；Intel 引擎从对应 Release 资产按平台下载）、Windows x64（登录自启动用启动文件夹 VBS，被安全软件拦截时自动回退到 `HKCU` Run 注册表项；控制台的「启动 / 重启」经按需计划任务拉起后台，Magpie 更换插件宿主不会影响桥接；0.2.51 起 Agents Window 通过接管开始菜单启动入口注入代理，控制台支持 Windows 运行态诊断；引擎从 win32-x64 Release 资产按平台下载，无需管理员权限即可常驻；首次信任证书需一次管理员确认）与 Linux x64/arm64（systemd 用户单元守护，引擎从 linux-<arch> Release 资产按平台下载；证书写入 Grok Build `argv.json` 与用户 NSS 库，无需 root；无 systemd 用户实例时回退为分离进程）
-- **与上游的关系**：基于 [nodlles/magpie-agent-cursor-bridge](https://github.com/nodlles/magpie-agent-cursor-bridge) `v0.2.2` 与本机 fork 增补；底层引擎直接使用 [kingchen95272025/cursor-byok-enhanced](https://github.com/kingchen95272025/cursor-byok-enhanced)（其本身基于 [leookun/cursor-byok v1.0.1](https://github.com/leookun/cursor-byok/tree/v1.0.1) 归档版的独立分支），构建时固定克隆其对应引擎标签（当前 `engine-0.2.51`），不再对上游打补丁；Linux 适配参考 [Ice0828/magpie-agent-cursor-bridge-linux](https://github.com/Ice0828/magpie-agent-cursor-bridge-linux)
-- **本仓库定位**：公开增强版，GitHub topic 已标记 `magpie-plugin`；可从 Magpie 插件页安装 `github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.6`，也支持本机源码安装
+- **与上游的关系**：基于 [nodlles/magpie-agent-cursor-bridge](https://github.com/nodlles/magpie-agent-cursor-bridge) `v0.2.2` 与本机 fork 增补；底层引擎直接使用 [kingchen95272025/cursor-byok-enhanced](https://github.com/kingchen95272025/cursor-byok-enhanced)（其本身基于 [leookun/cursor-byok v1.0.1](https://github.com/leookun/cursor-byok/tree/v1.0.1) 归档版的独立分支），构建时固定克隆其对应引擎标签（当前 `engine-0.2.53`），不再对上游打补丁；Linux 适配参考 [Ice0828/magpie-agent-cursor-bridge-linux](https://github.com/Ice0828/magpie-agent-cursor-bridge-linux)
+- **本仓库定位**：公开增强版，GitHub topic 已标记 `magpie-plugin`；可从 Magpie 插件页安装 `github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.10`，也支持本机源码安装
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ---
@@ -92,6 +92,11 @@ Grok Build 的 Agent / Composer 默认只认自家订阅与官方后端。通过
 | Remote-SSH 远端 profile 同时导出小写代理变量（`https_proxy` / `http_proxy` / `no_proxy`），避免远端主机局域网代理覆盖本机桥接（PR #51） | ✅ 0.3.3 |
 | 本机 cursor-agent 注入面（agent-env / Agents Window 环境钩子 / 一次性命令）同步导出小写 `https_proxy` 与 `no_proxy`，避免主机 shell 小写代理覆盖本机桥接 | ✅ 0.3.4 |
 | 取消/被取代后旧代后台任务完成通知不再启动新模型循环（只消费不执行、空回合正常关流）；新增流级/归属诊断日志（issue #45） | ✅ 0.3.6（引擎 0.2.51） |
+| 模型哈希与显示名解耦：控制台改显示名不再改变 Cursor 选模标识，旧会话不丢原选模型；旧版本哈希保留为兼容别名（`model_aliases` / `id_aliases`）（issue #11） | ✅ 0.3.7（引擎 0.2.52） |
+| Windows 证书安装兜底：控制台「安装证书」按钮单独重试本机 Root 信任（已提权时直连 `certutil`、否则一次 UAC），修复含空格证书路径被 `Start-Process` 拆分与失败原因被吞（issue #53） | ✅ 0.3.8（引擎 0.2.52） |
+| 官方模型目录上游 4 秒超时并回退缓存/本地目录；出站客户端 10 秒连接超时；HTTP/2 官方模型 Run 经 native-tls + 系统代理流式转发，hudsucker 优先使用系统根证书（issue #52） | ✅ 0.3.9（引擎 0.2.53） |
+| Windows 断开/停止/插件移除自动清理 `agent-env.cmd` 并恢复被接管的开始菜单快捷方式；多候选 `connection.json` 取最新有效文件；自检新增 Windows 系统根证书校验，诊断包识别残留代理/环境/启动入口/未还原 journal（issue #52） | ✅ 0.3.9 |
+| Windows 证书安装 PATH 兼容：PowerShell / certutil / reg 按绝对路径解析，本机 Root 信任改读注册表（不依赖 PowerShell），修复插件宿主 PATH 缺 `WindowsPowerShell\v1.0` 时「安装证书」报 `Executable not found`（issue #53） | ✅ 0.3.10（引擎 0.2.53） |
 | 提交信息直连不再误走公共 Tab 服务（修复经桥接生成提交信息 HTTP 525，issue #50）；历史会话图片与工具结果图片解码兼容 Cursor 客户端 `Uint8Array` 等形态，Fork 后纯文本追问不再报 `Cursor message is missing image`，prepare 阶段脱敏诊断、缺失 Blob 重试一次、历史附件不可恢复返回 `failed_precondition`（issue #48） | ✅ 0.3.5（引擎 0.2.50） |
 | 分层自检（代理 / 证书 / 网关 / 模型） | ✅ 0.2.27 |
 | 模型隐藏 / 搜索 / 单模型测试 | ✅ 0.2.27 |
@@ -268,7 +273,7 @@ Grok Build 请求里的 `requested_model.model_id` 是桥接生成的 `model_has
 从 Magpie 插件页安装（推荐）——在 **Magpie → Plugins** 添加固定版本地址：
 
 ```text
-github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.6
+github:kingchen95272025/magpie-agent-cursor-bridge-enhanced#v0.3.10
 ```
 
 从 Magpie 插件页安装或升级后，插件宿主会在首次安装或版本变化时**自动执行初始化并启动后台服务**，无需先手动点「启动」；未配置供应商模型时原生引擎也会以「等待模型」就绪运行，之后在 Magpie 添加供应商并连接模型即可自动热同步。若自动初始化失败，控制台会显示失败原因，可点「启动」重试。也可以在终端手动运行一次包内初始化：
@@ -298,7 +303,7 @@ bash setup.command
 
 Windows x64 不必使用终端：从 Magpie 插件页安装或升级后会自动调用 `install.js setup` 初始化并启动；需要手动重试或修复时，在 Magpie 的 **Grok Build（Cursor）· Magpie Bridge** 行菜单打开「桥接控制台」，点「启动」即可，等价于在包目录执行 `node install.js setup`。Windows 的差异：
 
-1. 随包引擎只把 **LocalMachine Root** 里的证书视为已受信任，因此证书会加入本机「受信任的根证书颁发机构」，首次启动弹出一次 UAC 管理员确认；之后不再询问。若取消授权，控制台会提示证书未受信任。
+1. 随包引擎只把 **LocalMachine Root** 里的证书视为已受信任，因此证书会加入本机「受信任的根证书颁发机构」，首次启动弹出一次 UAC 管理员确认；之后不再询问。若取消授权，控制台会提示证书未受信任。0.3.8 起可在控制台点「安装证书」单独重试该步骤（Magpie 已以管理员运行时直接调用 `certutil`，否则仍弹出一次 UAC），失败时输出 PowerShell/certutil 的具体原因与手动导入命令。0.3.10 起 PowerShell、`certutil`、`reg` 均按 `%SystemRoot%\System32` 下的绝对路径查找（PowerShell 在 `System32\WindowsPowerShell\v1.0`，不依赖插件宿主 PATH），本机 Root 信任回读改为读取注册表 `HKLM\SOFTWARE\Microsoft\SystemCertificates\Root\Certificates\<SHA1>`。
 2. 登录自启优先写入 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\local.magpie.cursor-bridge.vbs`（通过 WScript 隐藏窗口启动），普通用户即可安装与卸载。若该文件被安全软件拦截/删除，安装器会改用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 注册表项，命令指向安装目录下同样隐藏窗口的 `supervisor-launch.vbs`；两种方式都不可用时只提示警告并继续启动后台，setup 不会失败。重跑 setup 或点「启动」会重新尝试启动文件夹方式并清理兜底项。
 3. 控制台「启动 / 重启」通过按需计划任务 `local.magpie.cursor-bridge.supervise.<用户名>` 拉起后台，任务动作用隐藏窗口的 WScript 运行 supervisor。Magpie 在系统代理变化时会更换插件宿主进程并结束旧宿主的进程树；直接由控制台派生的 supervisor 会随之退出（issue #18），计划任务由 Task Scheduler 服务托管，不受影响。计划任务仅用于启动，不是登录自启；被安全软件或组策略拦截时回退为直接启动，setup 输出会说明原因。卸载会同时删除计划任务与启动脚本。
 4. 安装目录为 `%LOCALAPPDATA%\magpie-cursor-bridge`，`releases\` 下只保留当前版本，旧版本在每次「启动」后自动清理。
@@ -378,7 +383,7 @@ bash setup.command status    # 输出 status.json 原文
 
 ```json
 {
-  "version": "0.2.51",
+  "version": "0.3.9",
   "state": "connected",
   "mode": "lite",
   "engineMode": "lite",
@@ -460,8 +465,12 @@ bash setup.command uninstall
 | Linux 启动失败：`requires an already trusted CA` | 引擎未在 `argv.json`、用户 NSS 库或系统 anchor 中看到该 CA | 重跑 `bash setup.command`；确认 `~/.config/Cursor/argv.json` 的 `certificate-authority` 指向 `~/.config/magpie-cursor-bridge/data/ca/ca.crt`，然后重启 Grok Build |
 | Linux 启动回退为分离进程 | 当前会话没有可用的 systemd 用户实例（容器/WSL/精简系统） | 属预期回退；若希望登录自启，启用 systemd user manager 或执行 `loginctl enable-linger "$USER"` 后重跑 setup |
 | Linux 控制台「后台服务」显示 ready 但未运行 | 单元已写入但尚未由 systemd 启动 | 点「启动」，或执行 `systemctl --user enable --now local.magpie.cursor-bridge` |
-| Windows 启动失败：`Access is denied` 或证书未受信任 | 证书未加入本机 Root，或取消了 UAC 授权 | 重新点「启动」，在管理员确认窗口选择「是」；确认 `certmgr.msc` 的「受信任的根证书颁发机构」中存在 `Cursor BYOK Local CA` |
-| Windows 启动失败：引擎退出码 1 / `requires an already trusted CA` | 旧版安装器只写入了当前用户证书存储，随包引擎只认本机存储 | 升级到本版本后重新点「启动」；首次会弹出一次 UAC |
+| Windows 启动失败：`Access is denied` 或证书未受信任 | 证书未加入本机 Root，或取消了 UAC 授权 | 0.3.8+ 先在控制台点「安装证书」单独重试（已管理员运行时会直接写入，不再走 PowerShell）；或重新点「启动」并在管理员确认窗口选择「是」；确认 `certmgr.msc` 的「受信任的根证书颁发机构」中存在 `Cursor BYOK Local CA` |
+| Windows 证书安装失败：退出码 1 / 未出现 UAC 窗口 | 旧版提权脚本把含空格路径拆成多个参数，且丢弃 PowerShell / certutil 的错误输出 | 升级到 0.3.8+ 后在控制台点「安装证书」；仍失败时按输出中的具体原因处理，在管理员终端运行 `certutil -addstore -f Root "<证书路径>"`，或双击 `ca.crt` 选择「本地计算机 → 受信任的根证书颁发机构」手动导入 |
+| Windows 安装证书报 `Executable not found in $PATH: "powershell"` | 插件宿主（`magpie-bun.exe`）的 PATH 未包含 `WindowsPowerShell\v1.0`（PowerShell 不在 `System32` 根下），旧版按 PATH 查找并退回裸名 `powershell` | 升级到 0.3.10+：PowerShell/certutil/reg 改按绝对路径解析，本机 Root 回读改读注册表无需 PowerShell；仍失败时按控制台给出的证书路径在管理员终端运行 `certutil -addstore -f Root "<证书路径>"` 或双击 `ca.crt` 手动导入 |
+| Windows 开启「显示官方模型」共存后发消息约 90 秒 Magpie 才收到请求，或官方/Magpie 模型都不可用、反复重连 | 官方目录请求（`AvailableModels`/`GetUsableModels`）此前没有超时，上游不可达时要等系统 TCP 重试耗尽（Windows 约 90 秒）才回退缓存；HTTP/2 官方模型请求经 hudsucker 直连，不读系统代理/系统根证书 | 升级到 0.3.9（引擎 0.2.53）：目录上游 4 秒超时并回退缓存/本地目录，出站客户端 10 秒连接超时，HTTP/2 官方 Run 经 native-tls + 系统代理流式转发，hudsucker 优先使用系统根证书；同时确认系统代理/Clash 能访问 `api2.cursor.sh` |
+| 在 Magpie 移除插件或断开还原后，Cursor 内置模型仍不可用、仍显示 Magpie 模型列表，甚至要重装 Cursor | 旧版只在卸载时清理部分注入，Windows 停止为硬终止可能残留 `agent-env.cmd` 或被接管的开始菜单快捷方式；Cursor 会把模型目录缓存到 `state.vscdb`（`availableDefaultModels2`/`aiSettings`） | 升级 0.3.9：断开/停止/插件移除后自动还原设置、移除 `agent-env.cmd` 并恢复开始菜单快捷方式，诊断包提示残留项。仍异常时：完全退出 Cursor（含后台进程），在控制台点「停止」或「强制重置」，确认 Cursor `settings.json` 无残留 `http.proxy` 后重开；旧模型列表会在 Cursor 成功拉取官方目录后覆盖（必要时备份后清理 `state.vscdb` 对应缓存） |
+| Windows 启动失败：引擎退出码 1 / `requires an already trusted CA` | 旧版安装器只写入了当前用户证书存储，随包引擎只认本机存储 | 升级到本版本后重新点「启动」；首次会弹出一次 UAC；也可点「安装证书」兜底 |
 | Windows 切换 Clash / 系统代理后后台桥接停止 | 旧版 supervisor 由 Magpie 插件宿主派生，代理变化时 Magpie 更换插件宿主并结束旧进程树 | 0.2.50+ 已改为按需计划任务启动；升级后重新点一次「启动」让新启动链路生效 |
 | Windows Agents Window 报 `Model Not Available / Unknown model ID: <hash>`（同一安装的 IDE 窗口正常） | Windows 不解析登录 shell 环境，daemon 拿不到代理/证书；或从任务栏固定项、桌面快捷方式启动，绕过了启动入口 | 升级到 0.2.51+，从「开始」菜单启动一次 Grok Build；控制台「Agents Window」应显示启动入口已安装。仍失败时点「安装/修复 Windows 启动入口」，结束所有 Grok Build / Cursor 进程后重开 |
 | Windows 控制台「Agents Window」显示「连接未验证」 | Windows 无法读取其他进程的环境变量，只能按 Grok Build 进程（或独立 daemon）到桥接端口的 TCP 连接推断；刚启动或尚未发起模型请求时没有代理连接 | 先发一条消息再刷新；同时确认 daemon 未带 `--local-loop`，且 Statsig 状态不是「local-loop 缓存待重启」 |
@@ -688,8 +697,8 @@ Windows 的 Grok Build 不会解析登录 shell 环境（日志中的 `resolveSh
 `scripts/build-native.sh` 做的事：
 
 ```text
-1. git clone --branch engine-0.2.51 --depth 1 kingchen95272025/cursor-byok-enhanced
-2. 校验 HEAD == 1ed3fead7bd1ac2fbc6d1fe5f9c6e9e18e74655a
+1. git clone --branch engine-0.2.53 --depth 1 kingchen95272025/cursor-byok-enhanced
+2. 校验 HEAD == f6992e65f8daa847f262537e30844851ce10df77
 3. cargo build --release --locked -p cursor-server --bin cursor-magpie-bridge
 4. 复制到 bin/，校验 --version 与 integrity.json 的 engineVersion 一致
 5. 重写 integrity.json（version + engine + platforms.darwin-arm64 + engineAssets.darwin-arm64）
@@ -765,8 +774,8 @@ cargo fmt --all && cargo clippy -p cursor-server --all-targets -- -D warnings
 cargo test -p cursor-server
 
 # 2. 提交、提升引擎版本并打标签
-git tag -a engine-0.2.51 -m "cursor-byok-enhanced engine 0.2.51"
-git push origin main engine-0.2.51
+git tag -a engine-0.2.53 -m "cursor-byok-enhanced engine 0.2.53"
+git push origin main engine-0.2.53
 
 # 3. 回到本仓库更新四个构建脚本与 CI 的固定标签/commit
 #    scripts/build-native*.sh、.github/workflows/test.yml
