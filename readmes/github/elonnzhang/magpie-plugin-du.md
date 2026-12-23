@@ -34,6 +34,14 @@ magpie plugin add github:elonnzhang/magpie-plugin-du   # 或本地目录；固�
 - 本月额度按 header 里的用户名查，不用登录额度查询；用量明细和倍率用额度查询的 cookie 读（所有账号共用）；没有 cookie 时插件会自动试一次从 ego lite 导入。
   额度只显示在「首选」账号上。
 
+## 按模型设置计费源
+
+在 magpie 的 **设置 → 插件 → Baidu OneAPI · 模型计费源**（或在顶部 **插件** 页点击 Options，或运行 `magpie plugin options magpie-plugin-du '<json>'`）中可以按模型指定计费源，默认规则为 Claude 系列（`Claude*`、`Opus*`、`Fable*`）走 `ducc`，GPT 系列（`gpt-*`）走 `ducx`，DeepSeek 系列（`deepseek-*`）走 `dush`，其余模型走当前账号的源。
+
+- 精确模型名优先于通配符 `*`（不区分大小写）；把某个模型设为 `""` 或 `null` 表示取消后续通配符覆盖，设 `"modelSources": {}` 关闭全部默认规则。
+- 命中可借用源（`dush`、`duoc`、`dupi`、`hermes` 等）时直接复用当前账号签名并改写 `source`；命中另一个强校验源（如当前为 `ducc` 账号、模型指定 `ducx`）时，自动调用对应签名方并缓存到数据目录的 `signer-creds.json`。
+- 目标签名方不可用时默认回退到当前账号原 `source`（不产生 `untrusted` 请求）；需要严格拦截时在选项里加 `"modelSourceFallback": "error"`。
+
 ## 脚本
 
 - `./scripts/du-env <token|header|pair|refresh> [ducc|ducx|dush]`：给其他客户端取凭证（需要 `jq`；
