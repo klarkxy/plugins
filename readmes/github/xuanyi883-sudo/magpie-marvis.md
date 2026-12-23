@@ -51,9 +51,11 @@ python3 tools/qimei36_gen.py
 
 不要提交这个文件。每一枚指纹只给一台机器用。多处同时使用同一枚会被上游一起拒绝。
 
-不配这个文件，或者格式不对，插件会退回按账号派生的合成值。合成值过不了门禁，仍然返回 4100404。
+不配这个文件，或者格式不对，插件会在本地报错，不会拿合成值发请求。
 
-插件不用安装 Marvis 客户端，也不用任何 Windows DLL。可选：把 4 个原生文件放进插件目录的 `native/`，插件会优先用它们现签。这些文件不随本仓库分发。
+插件不用安装 Marvis 客户端，也不用任何 Windows DLL。请求头与签名常量按平台取默认值：macOS 用官方 Marvis 1.60.3111 安装包的 `MARVIS_QIMEI_APPKEY=0MAC06Y3ZMNM1MH4` 和版本 `1.60.3111`，其他平台沿用 Windows 值。可用环境变量 `MARVIS_QIMEI_APPKEY`、`MARVIS_CLIENT_VERSION`、`MARVIS_PLATFORM_VERSION`、`MARVIS_OS_VERSION` 覆盖。
+
+可选：把 4 个原生文件放进插件目录的 `native/`，插件会优先用它们现签。这些文件不随本仓库分发。
 
 ## 计费 / 额度
 
