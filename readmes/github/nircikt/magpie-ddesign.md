@@ -6,7 +6,7 @@
 
 ```powershell
 magpie plugin rm magpie-ddesign
-magpie plugin add github:nircikt/magpie-ddesign#v1.2.3
+magpie plugin add github:nircikt/magpie-ddesign#v1.2.5
 magpie provider on ddesign
 ```
 
@@ -40,7 +40,7 @@ magpie provider on ddesign
 
 - **chat**：OpenAI 契约，缺省 `stream` 即非流式；`stream:true` 返回过滤掉 `meta` 事件的 SSE。上游把错误塞进正文（`finish_reason: error_finish` 等）会归一成真实错误响应；只发 meta/空帧超过 1MiB 判空回复 502。
 - **错误表**：`401 authentication_error`（登录失效，`x-magpie-sign-in: expired`）；`403 permission_error` + `kept`（模型权限）；`404 model_not_found` + `kept`（模型不存在/无权限/下线）；`400 invalid_request_error`（参数/素材）；`402 insufficient_quota` 与额度类 `429` 打 `credit: exhausted` 并改写文案；普通 `429` 带 `retry-after: 60`；`499 cancelled`（用户取消）；`502 upstream_error` + `kept`；`503 upstream_unavailable`（网络/超时）+ `kept`。
-- **TPM 限流**：文案带 quota/额度但同时含 rate limit / TPM / 限流 等通道限流信号时不打 `credit`，健康账号不会被误判欠费。
+- **TPM 限流 / 场景额度**：文案带 quota/额度但同时含 rate limit / TPM / 限流 / 「场景总额度已消耗完」等通道信号时不打 `credit`，健康账号不会被误判欠费；上游场景额度耗尽（如 `Nano banana pro该场景总额度已消耗完`）归一成 `429 + retry-after: 60`，且给宿主的消息做中性化（不含余额/额度等词），避免被界面判成「429 余额不足」锁 30 分钟。
 - **已提交任务**：建单后轮询失败不再报可重试 503——瞬时故障在预算内重试并退避（2.5s → 10s），持续失败报 `504 TASK_PENDING`，`TASK_TIMEOUT` / `TASK_FAILED` 同样 504，错误体带 `task_id`（publicId），请到站点生成历史核对，勿直接重发。
 - **取消**：`signal` 取消 → 499，不重发、不报上游故障；共享目录/目录缓存请求的搭车方取消不影响发起方，也不写失败缓存。
 - **上传**：参考素材按真实字节判类别（图片模型拒视频），并在 `assetCreate` 之前按站点该模型的上传规则（格式/单文件体积/张数）拦截；全局单文件上限 64MB，响应体读取上限 4MB；批量上传最多 3 路并发、保序，失败时已确认的素材以 `orphan_file_ids` 暴露。
@@ -85,7 +85,7 @@ magpie provider on ddesign
 ```powershell
 node scripts/check.mjs            # 71 项静态 + 行为自检
 node --test tests/*.test.mjs      # 228 条测试（含 tests/audit24.test.mjs 18 例）
-node scripts/verify-release.mjs . v1.2.3   # 七项发布门：工作树/标签/版本/Release/远端标签/注册且 on/装机版本
+node scripts/verify-release.mjs . v1.2.5   # 七项发布门：工作树/标签/版本/Release/远端标签/注册且 on/装机版本
 ```
 
 CI：`.github/workflows/check.yml` 在每次 push / PR 时于 Node 22 与 24 上跑 `node --test`、`scripts/check.mjs` 与编码扫描（U+FFFD/控制字符）。
