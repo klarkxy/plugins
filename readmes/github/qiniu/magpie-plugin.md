@@ -1,5 +1,7 @@
 # 七牛云 for Magpie
 
+**简体中文** · [English](README.en.md)
+
 [![Check](https://github.com/qiniu/magpie-plugin/actions/workflows/check.yml/badge.svg)](https://github.com/qiniu/magpie-plugin/actions/workflows/check.yml)
 [![Version](https://img.shields.io/github/package-json/v/qiniu/magpie-plugin)](https://github.com/qiniu/magpie-plugin/blob/main/package.json)
 [![License](https://img.shields.io/github/license/qiniu/magpie-plugin)](https://github.com/qiniu/magpie-plugin/blob/main/LICENSE)
@@ -8,7 +10,7 @@
 
 在 [Magpie](https://usemagpie.ai/) 中用七牛云 API Key 对话、生成图片和视频，或按密钥查看本月用量与预估费用。插件遵循 OpenCode v1 协议，本文的媒体工具和用量卡片由 Magpie 提供。
 
-[快速开始](#快速开始) · [生成示例](#生成示例) · [模型与输入限制](#模型与输入限制) · [用量与余额](#用量与余额) · [常见问题](#常见问题) · [本地开发](#本地开发)
+[快速开始](#快速开始) · [生成示例](#生成示例) · [模型与输入限制](#模型与输入限制) · [用量与余额](#用量与余额) · [常见问题](#常见问题) · [安全说明](#安全说明) · [本地开发](#本地开发)
 
 ## 快速开始
 
@@ -44,7 +46,7 @@ magpie provider models qiniu \
   +bytedance/doubao-seedance-2-0-fast-260128
 ```
 
-选择模型时用原始 ID，例如 `openai/gpt-image-2`。调用媒体工具时在前面加上供应商前缀，写成 `qiniu/openai/gpt-image-2`。不带 `+` 直接传入一组 ID 会替换已选列表。
+选择模型时用原始 ID，例如 `openai/gpt-image-2`。调用媒体工具时在前面加上供应商前缀 `qiniu/`，写成 `qiniu/openai/gpt-image-2`。不带 `+` 直接传入一组 ID 会替换已选列表。
 
 ## 生成示例
 
@@ -90,7 +92,7 @@ magpie tool generate_video \
 
 - **文生视频**可省略 `--image`，改用文字描述完整场景。
 - **首帧**用 `--image` 指定视频起始画面。**主体参考**用 `--reference_images` 指定人物或物体，可重复传入。两种输入分开使用。
-- 如果工具返回正在生成的任务 ID，运行 `magpie tool generation_result --id <任务ID>`，把占位符替换为返回值。仍在生成时继续查询同一 ID，重复提交可能再次计费。
+- 如果工具返回正在生成的任务 ID，运行 `magpie tool generation_result --id <任务ID>`，把 `<任务ID>` 替换为返回值。仍在生成时继续查询同一 ID，重复提交可能再次计费。
 
 ## 模型与输入限制
 
@@ -108,7 +110,12 @@ magpie tool generate_video \
 
 **图片尺寸。** Gemini 和可灵从 Magpie 传来的像素长边识别 1K、2K、4K 档位。`1792x1024` 和 `1024x1792` 分别映射为 `16:9` 和 `9:16`，实际像素数由模型决定。型号不支持所选档位时，可去掉 `--size` 并指定 `--resolution auto`。
 
-**视频参数。** Magpie 0.1.7130 的 `generate_video` 工具接受 1–15 秒，还需满足模型自身限制。Seedance 2.5 和 2.6 接口支持 4–30 秒。通过 Magpie 的 `POST /v1/videos` 指定首尾帧时，同时传入 `input_reference` 和 `last_frame`。该版本的命令行工具没有尾帧参数。Veo 3.1 当前接口仅支持首帧。可灵 V3 和 V3 Omni 分别用 standard、pro、4k 档位生成 720p、1080p、4K 视频。
+**视频参数**
+
+- Magpie 0.1.7130 的 `generate_video` 工具支持的**视频时长**为 1–15 秒。Seedance 2.5 和 2.6 接口支持 4–30 秒，因此通过该工具调用时可选 4–15 秒。
+- 对支持**首尾帧**的模型，通过 Magpie 的 `POST /v1/videos` 同时传入 `input_reference` 和 `last_frame`。该版本的命令行工具没有尾帧参数。
+- **Veo 3.1** 支持文生视频，也可以用一张图片指定首帧。当前不支持尾帧或主体参考图。
+- **可灵 V3 和 V3 Omni** 的 `standard`、`pro` 和 `4k` 档位分别生成 720p、1080p 和 4K 视频。
 
 **仅接受公网链接的型号。** Magpie 标准工具会把图片链接转换成文件。可灵 Image 4.0 在此仅支持文生图，可灵 Video 4.0 / Flash、MiniMax H3 / H3 Max 和 MAGI-2 仅支持文生视频。插件不会将本地文件上传到公共图床。
 
