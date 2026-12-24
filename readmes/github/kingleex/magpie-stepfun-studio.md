@@ -19,19 +19,14 @@ Studio 的「专属创作额度」（订阅套餐附带的 40%）只走 Studio �
 
 ## 安装与登录
 
-### 本地开发版 0.5.7
-
-基于 [社区插件 0.5.4](https://github.com/magpie-community/plugins/tree/84097c255a8322f97da46c38643e2d8303bd3777/packages/stepfun-studio) 开发，沿用独立包名 `magpie-stepfun-studio`。两台电脑可使用同一份解压后的源码，各自在本机登录。不要复制账号凭据。
-
-在解压目录的上一级运行以下命令，也可在 Magpie 的 Plugins 页添加含有 `package.json` 的文件夹。
+从社区列表安装：
 
 ```sh
-magpie plugin add ./magpie-stepfun-studio
-magpie plugin use ./magpie-stepfun-studio stepfun-studio
+magpie plugin add @magpie-community/opencode-stepfun-studio-auth
 magpie plugin login stepfun-studio
 ```
 
-本地版与社区版共用 `stepfun-studio` 供应商标识。已登录的电脑可跳过登录命令。两个版本同时安装时，用 `magpie plugin list` 检查实际服务路径。若社区包以 `@latest` 安装，可用 `magpie plugin use @magpie-community/opencode-stepfun-studio-auth@latest stepfun-studio` 切回。
+也可以在 magpie 窗口的 Plugins 页找到 StepFun Studio 后安装。GitHub 源码版：`magpie plugin add github:kingleex/magpie-stepfun-studio`。
 
 登录优先读取本机 StepCode 的 Oasis 登录（`~/.stepcode/step-login.json`），没有时走浏览器 `cli-login`。凭据保存在 magpie 的插件凭据里（`plugin-auth.json`），不会上传；access token 过期时自动续期并写回。本机 `~/.stepcode/` 下的文件只读，续期结果只写回 magpie 自己的凭据，不会修改或覆盖它们。
 
@@ -42,7 +37,7 @@ magpie plugin login stepfun-studio
 - **本插件（`stepfun-studio`）**：登进 StepFun Studio 网页会话（Oasis），调用 `studio.stepfun.com` 的 `/api/stdhttp/v1/studio/stream`，使用 Studio 的专属创作额度（套餐 40%）和 Studio 免费额度，并用提示词桥接模拟 Claude Code / OpenCode 的本地工具调用。
 - **StepCode 插件（`stepcode`）**：复用 StepCode 客户端登录，调用 StepCode / Step Plan 的 `/step_plan/v1` API，使用 StepCode 活动额度与 Step Plan 额度，走官方原生工具调用。
 
-模型列表来自当前账号的 Studio 配置，可能随站点和时间变化。此次实测账号返回了以下模型。
+模型列表来自当前账号的 Studio 配置，可能随站点和时间变化。以下为可能出现的模型。
 
 ```text
 stepfun-studio/step-5
@@ -81,7 +76,7 @@ Studio 的接口本身不接收调用方传入的工具定义，插件用**提�
 
 ## 并发与限流
 
-每个插件进程对同一个账号最多同时发出 6 个请求，其余请求排队。两台电脑的队列彼此独立，合计用量仍受 Studio 限制。
+每个插件进程对同一个账号最多同时发出 6 个请求，其余请求排队。不同进程的队列彼此独立，合计用量仍受 Studio 限制。
 
 - 收到 HTTP 429、`STUDIO_RATE_LIMITED` 或明确包含当前并发数和上限的 `concurrency reached` 时，插件按 0.8 秒至 8 秒退避，最多重试 8 次。持续限流会返回 429，保留能继续使用的会话。明确的 `STUDIO_QUOTA_EXCEEDED` 会直接返回 429。
 - 取消排队时返回 499。取消生成时会停止读取上游数据，并尝试停止任务和删除本轮会话。
@@ -102,10 +97,10 @@ Studio 单次请求体上限约 1 MiB，插件按 JSON 转义后的 UTF-8 字节
 
 ## 短回复与异常结束
 
-- **0.5.7 的工具调用恢复**。如果 Studio 正常结束且仅输出了一条格式损坏的本地 JSON 调用，插件会核对开头的工具名、允许列表和实际用量。没有正文、原生工具或其他调用，且至少还剩 128 个输出 token 时，允许在同一 Studio 会话中追加一次格式重写。重写会消耗额外的输入额度和时间，两轮合计沿用原输出上限。
+- **工具调用恢复**。如果 Studio 正常结束且仅输出了一条格式损坏的本地 JSON 调用，插件会核对开头的工具名、允许列表和实际用量。没有正文、原生工具或其他调用，且至少还剩 128 个输出 token 时，允许在同一 Studio 会话中追加一次格式重写。重写会消耗额外的输入额度和时间，两轮合计沿用原输出上限。
 - 仅接受重写后完整的单个 JSON 对象，工具名必须相同，参数必须是对象，拒绝重复键。重写结果仍需通过客户端的工具定义校验和权限检查。成功时合并两次用量。隐藏的重写轮不进入后续会话缓存，下一轮按客户端历史重建。截断、取消或失败的生成不会触发重写。
 - 输出上限不超过 128 tokens 且没有设置推理强度时，插件请求 `thinking: false`。实测 Studio 仍可能用完预算却不返回正文。短回复可以先试 512 tokens，工具调用可以先试 1024 tokens。`max_completion_tokens` 优先于 `max_tokens`，显式的 `reasoning_effort` 或 `reasoning.effort` 仍然生效。
-- **0.5.6 的截断判断**。Studio 有时在输出用尽时仍返回 `MESSAGE_STATUS_SUCCESS`。插件会比对 `final` 事件中的实际输出用量和发给 Studio 的上限。达到上限就按可能截断处理，即使输出恰好完整也会采用这个保守判断。估算用量不参与判断。
+- **截断判断**。Studio 有时在输出用尽时仍返回 `MESSAGE_STATUS_SUCCESS`。插件会比对 `final` 事件中的实际输出用量和发给 Studio 的上限。达到上限就按可能截断处理，即使输出恰好完整也会采用这个保守判断。估算用量不参与判断。
 - 达到上限且已有正文时保留正文，返回 `finish_reason: length`。没有可用正文时报告 `studio_output_limit`，非流式返回 HTTP 400，已开始的流返回错误事件。插件不会自行放大预算或重发。被截断、被过滤和中断的轮次不进入会话缓存，也不会发出本地工具调用。
 - 其他空回复、无效的必选工具调用和连接提前结束分别报告 `studio_empty_reply`、`studio_invalid_tool_call` 和 `studio_incomplete_stream`。非流式请求返回 502，已开始的流会发送错误事件和一次 `[DONE]`。
 - 正常收到 `done` 后，丢弃会话只需请求删除。仍在生成时取消，插件会先尝试 `StopRun`。
@@ -135,8 +130,8 @@ Studio 单次请求体上限约 1 MiB，插件按 JSON 转义后的 UTF-8 字节
 ```sh
 node --check index.mjs
 node --test
-# 也可在 Bun 下复测
-bun test
+# 使用独立的 HOME 运行 Bun 测试
+HOME=$(mktemp -d) bun test
 ```
 
 测试通过本地模拟的网络和临时登录文件验证登录续期、分块传输、短回复、并发取消与限流、多轮隔离和大工具结果。运行测试不需要真实账号。
