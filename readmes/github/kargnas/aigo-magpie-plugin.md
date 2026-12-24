@@ -53,6 +53,10 @@ computer. Signing in here again updates the same device and takes the place of t
   capabilities. The list can differ between members.
 - **Effort**: for a reasoning model, magpie offers the effort levels AIGO lists for it in an agent's model
   picker.
+- **Speed**: for a model AIGO serves at Fast or Ultrafast, magpie offers that speed. Pick it for the model in
+  **Providers → AIGO → Model settings** (**Standard speed**, **Fast**, **Ultrafast**) or with
+  `magpie model tier`, or for one agent with `magpie <agent> fast`. A model AIGO serves at neither has no
+  speed to pick. A request at Fast or Ultrafast usually costs more than one at the standard speed.
 - **Remaining usage**: `magpie quota`, magpie’s Usage page, the menu bar and Quota first routing show AIGO’s
   remaining usage. The figures are AIGO’s overall figures, not your own share, and they are as old as AIGO’s
   last reading. A failed read shows as an error, never as 0% used. On the **AIGO** page, a window marked
@@ -87,7 +91,7 @@ which needs git 2.31 or later. AIGO keeps both paths with your usage records and
 Its console shows the working folder and the project name to you and to AIGO's administrators. The plugin
 adds nothing else to a request: no project name, no command line, no file name and no branch name.
 
-The request itself goes to AIGO as the agent wrote it, and AIGO's
+The request itself goes to AIGO as the agent wrote it, at the speed you picked in magpie, and AIGO's
 [privacy policy](https://aigo.sh/legal/privacy) covers what happens to it there. The reads of the remaining
 usage and of your statistics carry the access token, and the statistics read also carries the period, the
 breakdown and your time zone’s name.
