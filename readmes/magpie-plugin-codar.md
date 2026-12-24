@@ -169,8 +169,8 @@ app. Error messages are scrubbed of both the account and the password.
 ## Development
 
 ```bash
-node --test                        # the whole suite; no vendor calls
-bun test                           # the runtime magpie loads plugins on
+npm test                           # the whole suite; no vendor calls
+bun test test/guarded.test.mjs test/native.test.mjs test/plugin.test.mjs test/signinpage-ui.test.mjs test/style.test.mjs test/token-rules.test.mjs  # the runtime magpie loads plugins on
 node scripts/catalog.mjs --check   # is lib/catalog.mjs still what the vendor says?
 node scripts/catalog.mjs           # regenerate it from the vendor
 node scripts/build-native.mjs      # rebuild native/bin for this machine (needs Go)
