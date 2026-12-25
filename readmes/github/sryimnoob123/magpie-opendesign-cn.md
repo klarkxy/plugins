@@ -4,9 +4,11 @@ Open Design 中国站（[opendesign.cn](https://opendesign.cn/)）as its own pro
 
 > Unofficial — not reviewed by the magpie maintainers.
 
+> magpie 插件列表 / Discover 里显示的名字：**opendesign中国站**。
+
 ## Install
 
-- magpie: **Plugins → Discover → Unofficial (GitHub)**, search `Open Design 中国站` / `opendesign-cn`, or
+- magpie: **Plugins → Discover → Unofficial (GitHub)**, search `opendesign中国站` / `opendesign`, or install it from the command line:
   `magpie plugin add github:sryimnoob123/magpie-opendesign-cn`.
 - It provides only `opendesign-cn`; the official `opendesign` plugin (international site) can stay installed beside it.
 - OpenCode 1.x/2.x can load the package (`main` = `opencode.mjs`, `exports['.']` = `opencode2.mjs`). It has no runtime dependencies.
@@ -25,7 +27,7 @@ Open Design 中国站（[opendesign.cn](https://opendesign.cn/)）as its own pro
 
 ## Plan limits seen on the live site (2026-12-24)
 
-- **Go Coding Plan**: 26 text ids listed, of which 10 answered 200 (`deepseek-v4.1-flash`, `deepseek-v4.1-flash-1214`, `deepseek-v4.1-flash-eco`, `deepseek-v4-pro`, `glm-5.4`, `hy4`, `hy4-flash`, `kimi-k2.7-code`, `mimo-v2.6-flash`, `mimo-v2.6-pro`); the other 16 answer 402 `insufficient_balance` / `first_recharge_required`. Image and video are not in Go (402 / 403, media catalog empty).
+- **Go Coding Plan**: on 2026-12-24 the live list had 26 text ids and 10 answered 200; by the morning of 12-25 `deepseek-v4.1-flash-eco` had left the list, leaving 25 text ids of which **9 answered 200** (`deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-1214`, `glm-5.4`, `hy4`, `hy4-flash`, `kimi-k2.7-code`, `mimo-v2.6-flash`, `mimo-v2.6-pro`); the other 16 answer 402 `insufficient_balance` / `first_recharge_required`. Image and video are not in Go (402 / 403, media catalog empty). The site changes its catalogue; whatever `/v1/models` lists is what the plugin serves.
 - **Free account**: the catalog lists rows but chat answers 402; media calls answer 402 / 403.
 
 ## Tests
