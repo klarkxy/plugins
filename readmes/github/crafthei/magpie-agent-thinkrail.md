@@ -55,3 +55,5 @@ ThinkRail does not watch `models.json`: reopening the picker doesn't reload it (
 ## License
 
 MIT. Third-party material (ThinkRail favicon, Apache-2.0; model-mapping semantics from `@magpie-community/agent-pig`, MIT) is attributed in [NOTICE.md](NOTICE.md).
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
