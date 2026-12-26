@@ -17,13 +17,29 @@ Magpie 的非官方 freecode 供应商插件。Claude Code、Cherry Studio 和 O
    ```
 
 3. 在 freecode 网页核对设备码，仅授权自己刚发起的登录。回到供应商页点击“重新获取模型”，从实际返回的 `freecode-bridge/<模型 ID>` 中选择。没有权限或登录失效时，请根据提示重新登录。
-4. 在 Magpie 侧栏打开 Freecode Bridge，或直接点供应商页的“测试模型”。从 0.1.2 起，侧栏未打开或失焦时，桌面端会尝试在默认浏览器打开[本机面板](http://127.0.0.1:14337/)，每分钟最多自动打开一次。让面板留在前台，直到显示“模型已响应”。工具始终连接 Magpie 网关。
-5. 如果已经打开了浏览器标签页，请在发起请求后切回它。插件自动打开时最多等 10 秒，已有标签页时请在 5 秒内切回。可以在插件选项中设置 `"autoOpenPanel":false` 禁用自动打开。在远程环境中请自行打开面板，插件不会在 SSH 会话中启动浏览器。
+4. 点击供应商页的“测试模型”。让赞助窗口留在前台，直到显示“模型已响应”。如果出现“点击此处，让窗口回到前台”，请点击该按钮。工具始终连接 Magpie 网关。
+5. 在 macOS 上，0.1.3 会优先用已安装的 Apple Command Line Tools 在临时目录中编译并打开独立的赞助窗口。未安装工具或编译失败时改用默认浏览器。Windows 和图形桌面 Linux 也使用浏览器。自动打开浏览器的频率限制为每分钟一次。设置 `"autoOpenPanel":false` 可关闭自动打开。SSH 会话不会启动浏览器。
+
+## 确认 freecode 提供的模型
+
+```sh
+magpie provider refresh freecode-bridge
+magpie models
+magpie provider test freecode-bridge free
+```
+
+最后一条命令适用于列表中有 `freecode-bridge/free` 的账号。请以刷新后显示的 ID 为准。比如 `DeepSeek 4.1 Flash 12-14` 是 freecode 当前提供的模型名称，`free` 是对应 ID，测试输出中的 `anthropic` 表示 Messages 协议。插件会把选中的 ID 发给 freecode，不会转发到其他供应商。CLI 测试可能启动单独的插件进程，面板端口及计数与桌面端彼此独立。
+
+## 多轮对话与排队
+
+- 宿主通过 `chat.headers` 提供会话标识时，同一会话的追问和工具结果沿用同一个 freecode 对话 ID。插件仅在内存中保存映射，最多 256 条，空闲 30 分钟后失效。未提供标识时，每次请求单独创建对话 ID。每次请求仍需独立的赞助展示确认。
+- 在同一插件进程和面板内，上一条回复结束或取消后，下一条才开始申请卡片。最多等待 8 条请求，每条最多排队 90 秒。排队时取消不会消耗展示。
+- 如果遇到 429，面板会根据服务端返回的有效等待时间倒计时。请等倒计时结束再试。等待期间插件会在本机拦下新对话，不会自动重发上一条消息。每日额度和活动额度分开显示，活动额度标明适用的模型。
 
 ## 如何排查 403
 
-- **未连接到面板或未在前台**。打开上面的本机面板或 Magpie 侧栏，确认页面显示“面板已就绪”。自定义端口以错误提示里的地址为准。
-- **没有可展示的广告**。请按提示等待。SDK 加载失败时检查网络及内容拦截设置。没有卡片时插件不会发出模型请求。
+- **未连接到面板或未在前台**。打开[本机面板](http://127.0.0.1:14337/)或 Magpie 侧栏，确认页面显示“面板已就绪”。自定义端口以错误提示里的地址为准。
+- **没有可展示的广告**。请等待面板倒计时结束，再次点击测试。服务端给出等待时间时，同一进程在这段时间内不会重复请求广告。SDK 加载失败时检查网络及内容拦截设置。没有卡片时插件不会发出模型请求。
 - **模型对话失败，device_verification_required**。这是 freecode 对设备的校验。账号仍可读取额度和模型。插件会暂停该次登录的请求一分钟，避免反复加载赞助。需要验证时请查看下面的选项。如果验证仍未通过，使用官方客户端或向 freecode 咨询。
 
 ## 设备验证与授权
@@ -67,3 +83,5 @@ bun test test/
 自动化测试只使用合成凭据和本机替身。不要把模拟展示发给线上广告服务。
 
 实现参考了 [dia-bridge](https://www.npmjs.com/package/dia-bridge) 的供应商结构、[Manarouter](https://github.com/RobertoTornel/Manarouter) 的授权和额度逻辑，以及 [SullensCR/freecode-bridge](https://github.com/SullensCR/freecode-bridge) 展示的 Messages 协议。后者未列出开源许可，本项目独立实现。插件宿主协议见 [Magpie 文档](https://usemagpie.ai/docs/plugins)。
+
+会话关联与活动额度展示参考了 [LuckerYan 的插件](https://github.com/LuckerYan/magpie-plugin-freecode)，请求排队和限流提示参考了 [ATRI 的插件](https://github.com/ATRI-1-I/magpie-freecode-auth)。本项目独立实现这些功能。
