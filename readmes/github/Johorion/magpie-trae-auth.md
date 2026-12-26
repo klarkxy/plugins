@@ -79,7 +79,7 @@ magpie provider refresh trae-cn
 magpie plugin off github:Johorion/magpie-trae-auth && magpie plugin on github:Johorion/magpie-trae-auth
 ```
 
-> **关于图标**：本插件不设置 `magpie.icon`，运行时的插件行沿用 magpie 默认图标；`assets/icon.svg` 仅作为本 README 顶部的 LOGO。
+> **关于图标**：本插件不设置 `magpie.icon`，运行时的插件行沿用 magpie 默认图标；`assets/icon.svg` 仅作为本 README 顶部的 LOGO。`assets/trae-icon.png` 是官方 Trae 应用图标，只写在 `registry-entry.json` 的 `icon` 字段里供插件目录（如 magpie-eggs）展示，不会改变 magpie 运行时的默认图标。
 
 ## 登录
 
@@ -209,6 +209,7 @@ npm run probe    # 默认 dry-run；加 --live 才访问本机 magpie 的只读�
 | `agentv5.mjs` | Trae CN v5 generate 通道：明文请求体、工具 capabilities、SSE 事件与内部加载器续跑 |
 | `opencode.mjs` / `opencode2.mjs` | OpenCode 1.x / 2.x 入口 |
 | `assets/icon.svg` | README 顶部 LOGO 图（仅文档展示；运行时沿用 magpie 默认图标） |
+| `assets/trae-icon.png` | 官方 Trae 应用图标（512×512），仅用于 `registry-entry.json` 的目录展示，不写入 `magpie.icon` |
 | `docs/protocol.md` | 端点、模型列表、错误码与 credits 规则 |
 | `scripts/` | `check.mjs`、`doctor.mjs`、`probe-live.mjs` |
 | `tests/` | 离线测试（公开表、上下文、回显、credits/outlasts、v5 通道、登录与请求头兼容回归） |

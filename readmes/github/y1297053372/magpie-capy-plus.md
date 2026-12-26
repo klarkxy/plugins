@@ -52,7 +52,7 @@
 magpie plugin add github:y1297053372/magpie-capy-plus
 
 # 或固定到某个 Release tag，更稳定：
-magpie plugin add github:y1297053372/magpie-capy-plus#v0.4.0
+magpie plugin add github:y1297053372/magpie-capy-plus#v0.4.1
 ```
 
 Magpie 桌面端：**Plugins → Add a plugin → GitHub**，填入 `y1297053372/magpie-capy-plus`。
