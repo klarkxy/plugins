@@ -1,4 +1,6 @@
-# @yezi794/magpie-qianfan-token-plan
+# 百度千帆 Token Plan · Magpie 插件
+
+`@yezi794/magpie-qianfan-token-plan`
 
 非官方 [Magpie](https://usemagpie.ai) / OpenCode 供应商插件：**百度千帆 Token Plan（个人版）**。  
 Unofficial Magpie / OpenCode provider plugin for **Baidu Qianfan Token Plan (personal edition)**.
