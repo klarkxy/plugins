@@ -134,6 +134,13 @@ node test/translate.test.mjs   # 翻译层 / DPoP / 指纹单测
 
 ## 更新记录
 
+- v0.1.17（2026-12-29）：登录提示与 README 补新账号说明——从未登录过 freecode 的新账号须先在 freecode.sh 网页端登录完成首次设置，否则设备授权报 not authorized。
+
+## 常见问题
+
+**新账号登录报 "You are not authorized to approve this device authorization"？**
+从未登录过 freecode 的新账号不能直接授权设备。先在浏览器打开 freecode.sh，用该账号登录、建个项目发一条提示词完成首次设置，再回 magpie 重新登录插件。老账号不受影响。
+
 - v0.1.16（2026-12-29）：hollow 第三轮审计 P0 两条修复。信封排队硬截止 10 分钟（无内层状态报错并取消上游，不无限占槽）；下游弃读也归还并发槽（翻译流结束回调，不依赖宿主读到 EOF）；message_stop 跳出外层读循环。
 
 - v0.1.15（2026-12-29）：信封等待内层状态延长至 180 秒（晚到 401/429/版本错误仍走统一恢复）；错误体限长 8KB；529/503 无提示也退避重试；用量统计改每进程独立文件、读取合并，防多进程覆盖。conversation ID 本就是每请求新建。
