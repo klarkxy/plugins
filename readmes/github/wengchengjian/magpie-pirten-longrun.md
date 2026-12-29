@@ -62,7 +62,8 @@
 - 客户端回传本插件刚生成的摘要时，仅在账号、会话别名和摘要正文全部匹配时补回最近的真实问答及已配对工具记录，跳过客户端已保留的尾部。每个插件实例在内存中最多保留 16 份脱敏记录，每份最多 48K 估算 token，有效期 2 小时。重启后可校验交接指纹，原始问答只能从客户端提供的历史中取得。
 - Codex 按实际加载的模型目录和客户端设置决定何时压缩。例如，`magpie-models.json` 列出 256,000 tokens、有效比例 95% 时，回合后阈值 `model_post_turn_compact_threshold_percent = 80` 对应约 194,560 tokens。其他自动压缩上限也可能提前触发。插件出站预算单独按 200K 估算。
 - 撞到 `invalid_vault_reference` / `历史上下文引用无效` 时，清理所有历史引用后沿用原 alias 重试一次；撞到 `Incomplete reasoning settings...` 时，清理 reasoning 项后沿用原 alias 重试一次。每次错误类型最多重试一次，耗尽返回 400 `invalid_request`。
-- 撞到上游敏感内容拦截（`检测到请求包含疑似真实密钥/私钥/凭据`）时，插件已在出站前完成自动脱敏；仍被拦截则在原会话启用更强脱敏重试一次，耗尽返回 400 `invalid_request`。
+- 上游拦截敏感内容时，插件在原会话先加强脱敏，仍被拦截时再省略旧工具输出（含检查点内的输出）。每步只在正文有变化时重试一次。多次提问时保留最近一次提问后的工具结果，单次长任务保留最后一组工具结果，调用与结果的配对关系始终保留。
+- 恢复成功后，插件用会话别名和历史指纹校验后续请求，只对匹配的前缀复用处理方式。恢复记录在内存中最多保留 16 条，有效期 2 小时。仍失败时返回 400 `invalid_request`，列出至多 5 个本地命中的字段、规则和长度。上游实际命中原因需另行核实。可在 Magpie 切换模型继续，插件选项 `redactSecrets: false` 仅关闭本地内置文本规则。
 - 请求自动确保 `include` 包含 `reasoning.encrypted_content`，保留已有 `include` 项且不重复添加；原样保留 `reasoning` 对象及 `disabled`、`persistent` 等客户端档位。
 
 ### 编码请求校验
@@ -105,7 +106,9 @@ LongRun 识别 `collab_spawn`、`thread_spawn`、`agent_job` 和 `subagent`。�
 
 ### Codex 自动审批 Guardian
 
-Codex 的 `approval_policy = "on-request"` 与 `approvals_reviewer = "auto_review"` 会通过内部 Guardian 会话发起结构化只读审查。LongRun 识别 `thread_source` / `turn_trigger` 为 `guardian_review` 或 `x-codex-guardian: reviewer`，并沿用同一套编码请求校验放行；`x-openai-subagent: guardian` 只有与这些 reviewer 标记同时出现时才作为兼容信号，单独出现仍按后台任务拦截。
+Codex 的 `approval_policy = "on-request"` 与 `approvals_reviewer = "auto_review"` 会通过内部 Guardian 会话发起结构化只读审查。LongRun 要求 `thread_source` 或 `turn_trigger` 为 `guardian_review`，或存在 `x-codex-guardian: reviewer`。具备审批标记时可同时携带 `x-openai-subagent` 或 `subagent_kind` 为 `guardian` / `guardian_review`、`request_kind` 为 `guardian_review` / `auto_review`。普通 `request_kind: review` 仍会触发拦截。
+
+排查审批时，可为插件运行进程设置 `NODE_DEBUG=pirten-longrun`。来源日志只记录已知字段、枚举和分类结果，未知值显示为 `other`。
 
 如果希望把自动审批与主模型隔离，可在 Magpie 的 Agents 页面把自动审查模型设为非 Pirten 模型（例如 `auto/deepseek-v4.1-flash`），或把 `approvals_reviewer` 改为 `"user"` 退回人工审批。`config.toml` 的 `review_model` 只影响 `/review`，不控制 Guardian 自动审批；Codex 也不会因为 Guardian 收到 400/404 或 5xx/429 就自动切换到另一个模型，插件无法代为完成跨模型回退。
 
