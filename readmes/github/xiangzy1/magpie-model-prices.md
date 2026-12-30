@@ -90,6 +90,7 @@ magpie plugin rm magpie-model-prices       # 卸载
 | **搜索与筛选** | 按名称 / ID 不区分大小写搜索、按供应商下拉筛选、按启用状态筛选（全部 / 已启用 / 未启用 / 网关直接列出），以及一键「重置筛选」全部保留。 |
 | **币种与汇率** | 首次加载默认按 `settings.json` 的 `currency` 对齐：为 `cny` 时显示 `¥` 人民币，否则显示 `$` 美元；按钮可随时手动切换。`cny` 使用 `fxrate.json` 的 USD→CNY 汇率换算，若汇率缺失或无效则自动回退 USD 并在横幅说明。 |
 | **自动刷新** | 默认每 30 秒自动刷新一次（可取消勾选），手动点「刷新数据」绕过 1.5 秒服务端短缓存立即重读。 |
+| **主题同步与卡片边框** | `page/theme.js` 在样式表前同步首屏主题，并通过宿主桥 `theme` / `hello` RPC 与 `theme` 推送实时跟随 Magpie 深浅色切换；401 密钥自愈重载后也会重新查询宿主主题，不受陈旧 URL `?theme=` 影响。近 7 天比例卡片四边统一为 1px 细边框，无左侧色条。 |
 
 ### 综合成本公式
 
@@ -169,7 +170,7 @@ magpie plugin rm magpie-model-prices       # 卸载
 
 1. **回环绑定 + Host / Origin 白名单**：只监听 `127.0.0.1`；请求 `Host` 必须是 `127.0.0.1` / `localhost` / `::1`（防 DNS rebinding 跨域打本机）；`Origin` 仅允许缺省、`null`（沙盒 iframe）或回环 `http(s)` 源，其余一律 `403`。
 2. **每次宿主启动随机页面密钥**：启动时生成 192-bit 随机 `pageKey`，注入服务端渲染的 HTML 中；前端以查询参数传递并使用 `crypto.timingSafeEqual` 常量时间比较。`/api/models` 无密钥或密钥错误返回 `401`。密钥只存在于当前进程内存与本地页面文档中，不落盘、不写入 `plugins.json`。
-3. **严格 CSP 与静态资源白名单**：仅白名单中的 6 个静态文件可访问，`package.json`、源码目录、任意路径穿越（如 `/../../package.json`）一律 `404`；`object-src 'none'`、`base-uri 'none'`、`form-action 'none'`、`frame-src 'none'`；HTML `Cache-Control: no-store`、静态资源 `no-cache`、API `no-store`；所有响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 和关闭摄像头/麦克风/定位的 `Permissions-Policy`。HTML 响应不设置 CORS 头，外部网页无法跨域读取页面文档中的密钥。
+3. **严格 CSP 与静态资源白名单**：仅白名单中的静态页面资源（含 `theme.js`）可访问，`package.json`、源码目录、任意路径穿越（如 `/../../package.json`）一律 `404`；`object-src 'none'`、`base-uri 'none'`、`form-action 'none'`、`frame-src 'none'`；HTML `Cache-Control: no-store`、静态资源 `no-cache`、API `no-store`；所有响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 和关闭摄像头/麦克风/定位的 `Permissions-Policy`。HTML 响应不设置 CORS 头，外部网页无法跨域读取页面文档中的密钥。
 4. **API 响应脱敏**：API 返回的数据不包含本机用户目录的绝对路径（错误消息只含状态码类别，路径字段以固定文件名标签表示），也不包含原始 `usage.jsonl` 行、账号名或任何凭据。
 5. **需要理解的边界**：
    - Magpie 插件页会对所有带 `main` 宿主模块的插件统一显示类似「runs a local service that can read local files…」的通用安全提示。这是因为 Bun 宿主插件天然拥有本机进程权限，**请务必只安装你信任并审阅过代码的插件**。本插件的具体读写范围以本 README 和源码为准。
@@ -208,6 +209,10 @@ npm run serve
 
 # 可选：用合成示例数据重新生成 README 截图（需要本机装有 Chrome/Chromium 和 Node 22+）
 npm run screenshots
+
+# 可选（macOS）：在隔离的合成数据本地服务 + 离屏沙盒 WKWebView 中验证主题同步与无边条边框
+# 不连接 Magpie 主窗口、3479 端口或模型网关；结果写入已被 gitignore 忽略的 test-results/
+npm run verify:theme
 ```
 
 ### 目录结构
@@ -217,6 +222,6 @@ npm run screenshots
 - `src/usage.js`：只读完整行文本解析（忽略未写完末行）与滚动 168 小时互斥 token 权重汇总。
 - `src/service.js`：回环 HTTP 服务、Host/Origin/密钥校验、CSP/CORS/安全响应头与静态白名单文件服务。
 - `src/standalone.js`：可选的独立 Node 启动器（仅供本机浏览器预览，非 Magpie 托管模式）。
-- `page/`：沙盒引导页（`index.html`、`boot.js`）和本地交互页面（`app.html`、`style.css`、`app.js`、`view.js`、`icon.svg`）。
+- `page/`：沙盒引导页（`index.html`、`boot.js`）和本地交互页面（`app.html`、`style.css`、`theme.js`、`app.js`、`view.js`、`icon.svg`），其中 `theme.js` 独立负责宿主主题查询/推送同步与独立浏览器的系统外观跟随。
 - `test/*.test.js`：全部基于临时目录合成夹具的单元与集成测试，覆盖筛选排序、价格语义、密钥脱敏、路径解析、端口与鉴权、CSP 与清单约束。
 - `scripts/capture-screenshots.mjs`：仅使用硬编码合成演示数据启动临时服务并驱动无头 Chrome 截图，不接触真实 Magpie 目录。
