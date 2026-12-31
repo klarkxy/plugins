@@ -44,10 +44,11 @@
 
 - 可见历史达到 75 轮模型输出后，满足上述条件的用户请求触发交接。其余请求在原会话内折叠，按固定指令分段，将旧历史归档为 `user` 检查点；默认目标为最近 15 轮，遇到指令边界或交错工具调用时可能保留更多。
 - 同一会话追加消息时，插件校验上次折叠或裁剪时整份脱敏输入的 SHA-256，复用匹配的归档前缀。原输入被编辑、再次达到轮数或预算上限、需要强制恢复时重新计算。上游的实际缓存命中率还取决于模型、工具、指令和缓存键等因素。
+- 出站前将固定 `developer` 指令与稳定的 `# AGENTS.md instructions` 对齐到前部，把 `## Memory`、`<multi_agent_*>`、`<model_switch>`、`<t3_code_runtime>` 等会话特有或易变 developer 上下文后置到固定指令之后；任务、助手、工具调用与结果的顺序及尾部时间提醒保持不变，便于批量新会话共享更长的缓存前缀。
 - 保留工具调用与工具结果的配对，包括 Shell、补丁和工具搜索调用；动态 Codex developer 上下文、重复注入的提示和 `<tools>` / `<model_catalog_change>` 通知不会阻断折叠。
 - Codex Responses Lite 的 `additional_tools`（工具声明）固定在请求开头原样保留，不会进入归档；`agent_message` 作为子代理消息随历史归档，不会阻断折叠。
 - 折叠时优先保留最近两次真实用户提问及各自的文本回复。环境通知、压缩摘要和检查点不算作提问。
-- `system`、固定的 `developer`、首次出现的 Codex `# AGENTS.md instructions` 指令消息和展开的旧摘要保持原位，在长会话折叠与预算裁剪中均不被揉进检查点。插件会检查固定指令前后各段的轮数和预算。指令插在工具调用和结果之间时，优先保留整组。若分段折叠后仍超出轮数阈值，已完成的旧调用和结果会在各自原位转为历史记录，未完成的调用继续保留。
+- `system`、固定的 `developer`、前置对齐后的首次 Codex `# AGENTS.md instructions` 指令消息和展开的旧摘要保持原位，在长会话折叠与预算裁剪中均不被揉进检查点。插件会检查固定指令前后各段的轮数和预算。指令插在工具调用和结果之间时，优先保留整组。若分段折叠后仍超出轮数阈值，已完成的旧调用和结果会在各自原位转为历史记录，未完成的调用继续保留。
 - 归档记录会移除 `encrypted_content`、`encrypted_function_args`、`installation_id`、`x-codex-installation-id`、`internal_chat_message_metadata_passthrough` 等不透明或内部字段，并把 `pirten_ref:v1:` 文本引用替换为占位符；旧 checkpoint 再次经过插件时也会清理，近期原生 reasoning 的有效字段保持不变。
 
 ### 250K 上下文
@@ -189,7 +190,7 @@ magpie plugin options magpie-pirten-longrun off
 | `qualityRepairTimeoutMs` | `120000` | 单次 `codex exec resume` 或后台静默补轮次超时 |
 | `silentFollowupMode` | `"off"` | 空闲静默补第 2 轮开关：`"off"` 关闭、`"subagent"` 仅对编码子代理与 T3 Code 子线程生效、`"all"` 对全部单轮长会话生效 |
 | `silentFollowupIdleMs` | `45000` | 会话产出最终纯文本回复后的空闲等待毫秒数（10~600000）；期间若收到同会话新请求则自动取消 |
-| `silentFollowupMinAssistants` | `14` | 触发静默补轮次前（含刚完成的最终回复）所需的最少助手轮数（1~98，默认 14 使补轮次后 ≥ 15 轮且 ≤ 99 轮） |
+| `silentFollowupMinAssistants` | `1` | 触发静默补轮次前（含刚完成的最终回复）所需的最少助手轮数（1~98，默认 1：检测到任意低质量单轮/短轨迹会话即在空闲后自动补齐，可按需调高） |
 | `strictAccountBinding` | `true` | 多账号严格绑定开关：同一会话锁定在发起时的 key（拒绝跨 key 路由与跨 key 重试/静默补轮次），且配置多个 key 时强制每把 key 1 对 1 映射到已登录的浏览器 Profile，缺映射或登录态缺失/过期时返回 400 拒绝路由 |
 | `accountProfiles` | `{}` | key 末 4 位（或 SHA-256 前缀，禁止填完整 `sk-` 密钥）到浏览器 Profile 的 1 对 1 映射表，例如 `{"d124":"Chrome/Default","182b":"Chrome/Profile 3"}`；可在 LongRun 设置面板编辑，或运行 `npm run pirten-quality -- --map-accounts` 自动生成 |
 | `redactSecrets` | `true` | 出站自动脱敏开关（布尔值）；设为 `false` 仅关闭本地内置文本脱敏规则，不影响客户端模板占位符改写与上游敏感内容检查 |
