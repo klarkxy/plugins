@@ -1,133 +1,322 @@
-# Capy Plus for Magpie（社区增强版 Capy 反代插件）
+# CapyBridge for Magpie
 
-把 [Capy AI](https://capy.ai)（capy.ai）的模型——尤其是广告赞助的免费 **DeepSeek V4.1 Flash 1214 (`1214-ads`)** 等模型——接入 [Magpie](https://usemagpie.ai) 本地网关，供 DSH、Claude Code、Codex、OpenCode 等支持 OpenAI 兼容接口的 Agent 使用，并支持连续调用客户端本地工具执行命令。
+**CapyBridge** 将 [Capy AI](https://capy.ai) 接入 [Magpie](https://usemagpie.ai) 本地网关，通用适配各类 OpenAI 兼容客户端与 AI 编程助手（深度实测 DSH、Claude Code、Codex，也支持 OpenCode、Cline 等其他接入 Magpie 的 Agent），让客户端透明调用 Capy 模型与本机工具。
 
-`magpie-capy-plus` 是一个 magpie / OpenCode provider 插件，provider id 为 `capy`。它提供三种登录方式、无头设备隧道、realtime WebSocket 与公共 SSE 兜底、多轮会话线程复用、图片/PDF 附件，以及面向长工具链稳定性与上下文用量精度的增强实现。
+当前版本 **1.0.1** · 供应商显示名 **Capy** · provider id `capy` · [常用配置](#常用配置) · [常见问题](#常见问题faq) · [更新记录](./CHANGELOG.md)
 
-> **本项目不是 Capy 或 Magpie 官方插件。** 基于 [wengchengjian/magpie-capy-desktop](https://github.com/wengchengjian/magpie-capy-desktop)（MIT，`0.3.18`）二次开发，早期协议参考 [baiz329/magpie-capy-server](https://github.com/baiz329/magpie-capy-server)（MIT）等社区实现，详见 [NOTICE.md](./NOTICE.md) 与文末「参考源」。
+这是面向 Capy 和 Magpie 的**非官方插件**，基于 [wengchengjian/magpie-capy-desktop](https://github.com/wengchengjian/magpie-capy-desktop)（MIT，0.3.18）二次开发，优先适配 DSH。详见[来源声明](./NOTICE.md)。
 
-> **⚠️ 封号与使用风险（请先读完再装）**
-> - 本插件通过逆向与协议对齐模拟 Capy 桌面客户端，调用的是私有 `/app` 接口而非官方对话推理 API。官方条款与可接受使用政策限制逆向、绕过模型入口限制等行为；社区已有协议对齐实现作者账号被封的先例（包括上游参考项目作者）。
-> - 请评估风险并自行承担责任；**不建议在绑定信用卡/充值余额或存放重要项目的 Capy 主账号上使用**，不要开启自动充值。
-> - 广告免费模型（`*-ads`）受**服务端出口 IP 国家限制**，且数据保留为 **No ZDR**（非零数据保留，广告合作方可能保留对话数据用于匹配广告）。不要向其中发送密码、Token、私钥或未公开敏感代码。
+## ⚠️ 封号与使用风险
 
-```text
-登录方式        本机 Capy 客户端导入（Windows DPAPI）/ 浏览器登录 / 粘贴 Cookie
-协议对齐        Capy 桌面端 0.14.0（Chrome 156.0.8078.100 / Electron 45.3.3）+ latest.yml 自动探测
-免费模型        双源动态发现（支持未来新出的 -ads 模型），显式白名单防误扣费
-机器权限        默认 files（客户端经工具桥执行命令不受影响；远端设备不可直接跑本地 bash）
-并发保护        maxConcurrency = 2（避开官方广告模型并发槽位排队）
-```
+- 插件通过逆向私有 `/app` 接口模拟 Capy 桌面端。逆向或绕过模型入口限制可能违反服务条款，社区已有封号先例。**请勿使用主号、绑卡、预充值或开启自动充值**，也不要使用存有重要项目的账号。风险由使用者承担。
+- 广告赞助模型（`-ads`）受出口 IP 所在国家或地区限制，不承诺零数据保留（**No ZDR**）。广告合作方可能保留对话数据用于广告匹配。请勿发送密码、令牌、私钥或敏感代码。
+- 插件不发送桌面端遥测（`/telemetry/*`），也不调用 `/me/acquisition`。对话、附件、工具说明与执行结果仍会发往云端。请只开放必要工具，保留客户端的命令和写入审批。
 
----
+## 快速上手
 
-## 功能与增强点（相对上游 0.3.18）
+### 1. 安装
 
-- **支持 1214-ads 与动态免费模型发现**：上游只强塞写死的两个旧 `-ads` ID；本版在公共目录之外，同时拉取私有 `/app/models?orgId=` 与 `/app/orgs/{org}/models/routing` 合并去重，按严格一方零消耗判据（`auth=capy`、非 `byok`、非锁定/可用、`pricing` 非空且各项为 0）识别免费模型。官方以后上架新的日期版 `-ads` 免费模型时通常无需改代码；目录拉取失败时保留已知免费兜底并沿用缓存。
-- **多轮工具调用与连续执行命令修复**：修复上游文本 JSON 工具信封提前结束流时生成器停在 `yield`、导致会话锁 `busy` 不释放（后续工具回填报 503「会话正在处理中」）的问题；补充 `aborted/cancelled` 等终态识别、会话锁 `onceRelease` 幂等化、原生 `tool` 事件干净关闭，以及固定 `jamId`/`requestId`/`clientKey` 的幂等重试。工具定义按名称排序稳定缓存前缀，并提示模型可将多个独立工具放进同一 `tool_calls` 数组并行调用。
-- **真实 token 与上下文窗口占用**：解析 realtime `step-finish`/`finish` 的 usage（输入取快照、输出跨步累加并去重），并在回合收尾时以短超时读取官方 `/events/context-usage` 的真实 `usedTokens` 填入 OpenAI `usage`，让客户端的长上下文压缩基于真实窗口占用，而不是增量字符串的粗略估算。
-- **WebSocket 真正跟随同一代理出口**：绕开 Bun 运行时全局 `WebSocket` 忽略 `proxy` 参数的坑，使用支持 `{ proxy }` 的内置 `ws` 构造器接入 realtime 与设备隧道，避免「HTTP 走代理、长连接直连本机 IP」的指纹错位。
-- **限流与反封细节**：识别 `429` 与建线程时的「HTTP 400 空响应体」限流，采用带随机抖动和 `Retry-After` 的有界内部退避；拦截被伪装成 HTTP 200 正文的广告地区拒绝说明并改抛 `403 region_unsupported`；保留 `AccountSuspended` 识别与退避。
-- **孤儿线程（jam）后台卫生**：插件自建的会话 jam 在 TTL 过期、LRU 淘汰或解绑后，经「无其他会话引用、无挂起工具、非运行中」校验，用独立超时信号调用官方 `/jams/delete` 后台回收；不阻塞回复，不触碰用户在官方 App 手动创建的线程。
-- **安全与兼容**：默认 `MAGPIE_CAPY_MACHINE_TOOLS=files` 禁止远端绕过工具桥直接在本机执行 bash（模型仍可通过客户端工具调用让 DSH 等宿主执行命令），保留 DPAPI 凭据保护、附件 SSRF 防护、路径约束与日志脱敏；支持 OpenAI Chat Completions 与 Responses API。
-
----
-
-## 模型
-
-- 广告免费模型（示例，实际上架以 Capy 实时目录和出口地区为准）：
-  - `deepseek/deepseek-v4.1-flash-1214-ads`（DeepSeek V4.1 Flash 1214，1M 级上下文，推理档位 `none/low/high/max`）
-  - `deepseek/deepseek-v4.1-flash-ads`（DeepSeek V4.1 Flash 1017）
-  - `zai/glm-5.3-flash-ads`（GLM-5.3-Flash）
-- 纯免费模型：`particle/particle-1`（非广告、无地区限制）。
-- 登录后也会列出 Capy 账号目录中的其他模型，但**只有被明确标记 `free` 的零消耗模型才不花 Capy credits**；其余付费模型需要账号有 credits 或绑定了 BYOK 订阅/密钥，否则会被拒绝。只想用免费模型时建议用下面的命令只暴露免费模型。
-
----
-
-## 安装
-
-通过 GitHub 直接安装（无需 npm 包）：
+先安装并启动 Magpie。用下面的命令固定到正式版，无需单独安装 npm 包。
 
 ```bash
-magpie plugin add github:y1297053372/magpie-capy-plus
-
-# 或固定到某个 Release tag，更稳定：
-magpie plugin add github:y1297053372/magpie-capy-plus#v0.4.1
+magpie plugin add github:y1297053372/magpie-capy-plus#v1.0.1
+magpie plugin list
 ```
 
-Magpie 桌面端：**Plugins → Add a plugin → GitHub**，填入 `y1297053372/magpie-capy-plus`。
+列表中 `magpie-capy-plus` 显示 `on` 即已启用。还可通过以下方式安装。
 
-> Git 源插件默认**不会静默自动更新**（Magpie 会提示有更新，由你确认更新，或手动执行 `magpie plugin update`）。不建议直接给反代插件开启无人值守自动更新，以免上游 breaking 变更破坏会话。
+- **跟随 `main`** 可运行 `magpie plugin add github:y1297053372/magpie-capy-plus`。手动执行 `magpie plugin update` 会更新所有已启用的插件，请先等工具执行完毕。
+- 在 **Magpie 桌面端** 打开 **Plugins → Add a plugin → GitHub**，填写 `y1297053372/magpie-capy-plus`。需要固定版本时用上面的带标签命令。
 
----
+更新插件或等待 Magpie 热重载时，请先让在途的工具调用结束。宿主重载可能断开原工具桥，新宿主不会接管旧调用。
 
-## 登录与快速上手
+> **安装后必看**：在 Magpie 中登录 Capy 后，请务必完成下方[第 3 步「Capy 端必配与推荐设置」](#3-capy-端必配与推荐设置)（添加唯一占位 MCP `bridge` 并将 `Compact at` 调高至上限），否则扩展工具桥接不会生效，且 1M 模型会在 400K 提前触发云端压缩。
 
-1. **登录 Capy**：在 Magpie「供应商」卡片找到 `Capy Desktop 助手`，选一种方式登录（本机客户端导入仅限 Windows；服务器用 Cookie 方式），或运行：
-   ```bash
-   magpie plugin login capy
-   ```
-2. **只暴露想用的免费模型**（以 1214-ads 为例）：
-   ```bash
-   magpie provider models capy deepseek/deepseek-v4.1-flash-1214-ads
-   ```
-3. **接入 DSH 并设为较高推理档位**（工具信封稳定性更好）：
-   ```bash
-   magpie dsh capy/deepseek/deepseek-v4.1-flash-1214-ads
-   magpie dsh effort high
-   ```
-   新开 DSH 会话生效；已打开的会话用 `/model` 或模型选择按钮切换。推理选 `high` 是日常速度/工具格式稳定性的最佳平衡；`off`（`none`）关闭思考后工具 JSON 稳定性会下降；重难题可手动切 `max`（延迟较高）。
+### 2. 登录 Capy
 
-### 网络与代理建议（降低风控的关键）
+在 Magpie 的「供应商」里打开 **Capy** 卡片，或运行 `magpie plugin login capy`，任选一种方式登录。
 
-- 在代理客户端给 `*.capy.ai`（覆盖 `api.capy.ai`、`clerk.capy.ai`、`realtime-production.cloud.capy.ai`、`device-tunnel-production.cloud.capy.ai`）配置一条固定到**同一个支持地区节点**的规则（美/加/英/澳等，以官方当前放行地区为准），不要用负载均衡或自动跨国跳节点组。
-- 插件自身检测到代理环境（`MAGPIE_CAPY_PROXY` 或系统 `HTTP_PROXY`/`HTTPS_PROXY`）时，会让 HTTP 与 WebSocket 都走该代理。
-- 保持 `maxConcurrency: 2`，不要并发轰炸免费模型；官方对广告模型有并发槽位，超并发会被排队（首字等很久）。
+| 方式 | 操作 |
+| --- | --- |
+| 本机导入（Windows） | 先在本机 Capy 桌面端登录一次。导入时只读登录信息，无需保持桌面端运行。 |
+| 浏览器登录 | 在插件打开的临时 Chrome、Edge、Chromium 或 Brave 窗口完成官方登录，等待自动返回。 |
+| Cookie 登录（无头环境） | 第一框填发往 `clerk.capy.ai` 的完整 Cookie 请求头，须含 `__client`。第二框填 `capy.ai` 的 `__session` 值或 Clerk 会话 ID。只在本机登录框填写。 |
 
----
+插件会在所选组织创建名为 `CapyBridge` 的 API 密钥。运行 `magpie provider models capy` 查看账号目录，确认要用的模型带有 `free` 标记。
 
-## 环境变量与常用选项
+### 3. Capy 端必配与推荐设置
 
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `MAGPIE_CAPY_MACHINE_TOOLS` | `files` | `off` 禁用所有设备工具；`files` 允许受限文件类；`full` 才允许无头设备直接执行 bash（不推荐；客户端经工具桥执行命令不受此变量影响） |
-| `MAGPIE_CAPY_REALTIME` | `1` | `0` 关闭 realtime WS 加速（多轮线程复用也依赖实时通道） |
-| `MAGPIE_CAPY_THREAD_REUSE` / `MAGPIE_CAPY_THREAD_PERSIST` | 开 | 会话线程复用与跨重启持久化 |
-| `MAGPIE_CAPY_PROXY` | 系统代理 | 指定代理 URL，`off` 强制直连（地区不符会导致广告模型拒绝） |
-| `MAGPIE_CAPY_MACHINE_TOOLS` 设为 `off` 的副作用 | — | 部分会话可能因为线程未落到无头设备而提示设备错误，建议用 `files` 而非 `off` |
+**要用扩展工具，请在 Capy 桌面端的 Settings → MCP & plugins 添加一个 stdio MCP Server。** 命令、读写、编辑和补丁可直接桥接；所有客户端声明的扩展工具与动态代理（例如 DSH 的 `web_search`/`subagent`、Claude Code 的 `WebFetch`/`TodoWrite`，以及 Codex 和其他 Agent 的自定义工具/MCP）都依赖这里触发 MCP 同步。
 
-其他参数与完整变量见 `src/capy/application/chat.mjs` 及 [CHANGELOG.md](./CHANGELOG.md)。
+| 字段 | 填写内容 |
+| --- | --- |
+| Name | `CapyBridge` |
+| Key | **必须填 `bridge`** |
+| Command | `node -e 0` |
+| Project | `All projects` |
+| Enabled | 开启 |
+| Variables | 留空 |
 
----
+在 Capy 端**只启用这一个占位服务**，客户端自己的 MCP 可保留。插件向每个启用的服务同步同一份扩展工具表，多开会重复占用上下文。`bridge` 是这个唯一占位服务的 Key，模型看到的工具前缀是 `tools.bridge.*`。
 
-## 常见问题
+**点 Refresh 显示 0 个工具或连接失败，不代表插件失败。** 桌面端测试可能在自己的设备上执行占位命令，命令随即退出。通过 Magpie 发起对话时，插件在无头设备上直接处理 `mcp_sync`，无需运行占位命令。请按第 5 步验证实际同步。
 
-- **提示「会话正在处理中」/ 503**：本版已修复多轮文本工具信封回填时的锁不释放根因；若因外部并发同会话请求触发，稍等 1–2 秒重试即可。
-- **工具调用返回了 403 `region_unsupported` / 地区拒绝**：你的出口 IP 国家不在 Capy 广告模型放行名单里，换到支持国家的固定节点再试。
-- **日志提示 `请求里不支持的参数已忽略: max_tokens`**：Capy 线程协议由平台控制输出预算，插件按桌面契约忽略客户端采样参数，属正常提示。
-- **报 `AccountSuspended`**：说明账号已被 Capy 暂停（Clerk 登录态可能仍有效，但 App 接口返回 403），插件会退避不再反复配对。请到 capy.ai 查看提示或申诉，不建议继续反复重试。
+再检查以下设置，减少重复指令和过早压缩。
 
----
+| Capy 设置 | 建议 |
+| --- | --- |
+| Settings → Models → 当前模型 → Compact at (your threads) | 如果 1M 模型的组织默认值是 `400,000` tokens，建议调到 `1,048,576`，或用 `950,000` 留出余量，让客户端先压缩。以该模型允许的上限为准。 |
+| Settings → Agent → Instructions | 建议留空，避免与客户端的系统指令和项目规范冲突。 |
+| Settings → Agent → Skills | 停用与客户端重复或用不到的云端技能。 |
+| Settings → Models | 关闭不用的付费模型，并在 Magpie 侧限制可选列表，减少误扣费。 |
+| Settings → Agent → Git & pull requests | 核对 Git 共同署名设置。需要去掉桥接命令附加的 Capy 署名时，见下方 `MAGPIE_CAPY_STRIP_COAUTHOR_GUARD`。 |
 
-## 参与贡献、反馈 Issue 与持续维护
+### 4. 接入客户端（DSH / Claude Code / Codex 及其他 Agent）
 
-欢迎通过 GitHub Issues / Pull Requests 反馈 bug、协议变化或改进。
+以下以 DeepSeek V4.1 Flash 1214 为例。先在 Magpie 中只开放这个模型。若目录里没有它，请将下文的模型 ID 换成可用的免费模型。
 
-提 Issue 时请附：Magpie 版本、插件 commit/tag、模型 ID、错误码与脱敏后的报错文本、操作复现步骤、代理出口国家（国家名即可）。
+```bash
+magpie provider models capy deepseek/deepseek-v4.1-flash-1214-ads
+```
 
-> **安全红线：请勿在 Issue、PR 或日志截图中粘贴 `__client` Cookie、`__session`、Clerk JWT、`capy_` API Key、`capyd_` 设备令牌或 `plugin-auth.json` 内容。** 一旦泄露请立即在 Capy 后台撤销相关 Key 并退出登录。
+给客户端选模型时加上 `capy/` 前缀。按需执行对应的一行，然后新开会话。
 
-本仓库的维护原则：
+| 客户端 | 选模命令 | 查看可选模型 |
+| --- | --- | --- |
+| DSH | `magpie dsh capy/deepseek/deepseek-v4.1-flash-1214-ads` | `magpie models dsh` |
+| Claude Code | `magpie claude capy/deepseek/deepseek-v4.1-flash-1214-ads` | `magpie models claude` |
+| Codex | `magpie codex capy/deepseek/deepseek-v4.1-flash-1214-ads` | `magpie models codex` |
 
-- 改动必须跑通全量测试 `node --test tests/*.test.mjs` 与 `node scripts/check.mjs .`（含敏感凭据扫描）；修 bug 需附复现测试。
-- 默认维护策略由维护者通过定时巡检 Capy 官方 `latest.yml` 版本、上游更新与仓库 issue/真实报错统计来驱动；自动修复以 PR 形式提交，合并、发版与对外公开回复由维护者确认。
-- 借鉴其他开源实现时遵守许可证：MIT 项目保留归属；AGPL / BSL / 无许可证项目只参考协议事实，不直接搬运代码。
+- **其他 OpenAI 兼容客户端 / Agent**（如 OpenCode、Cline、Roo Code、Aider、自研工具等）：按 Magpie 常规方式指向本地网关（`/v1/chat/completions` 或 `/v1/responses`），模型 ID 填 `capy/<模型 ID>` 即可自动享受工具桥接、会话复用与压缩切换。
+- DSH 已打开的会话可用 `/model` 切换。模型支持时，日常编码可用 `magpie dsh effort high`。复杂任务可试 `max`，耗时更长。选 `none` 关闭思考可能降低工具参数的稳定性。
+- 模型显示名不再附「（免费）」。如需自定义名称，可运行 `magpie model name "capy/deepseek/deepseek-v4.1-flash-1214-ads" "DeepSeek V4.1 Flash 1214"`。恢复时把最后的名称替换成 `--reset`。
 
----
+### 5. 验证接入
+
+1. 在有 README 的测试项目里问「请用只读工具确认当前目录，读出 README 的第一行，不要修改文件」。核对客户端工具卡片、目录和返回内容。
+2. 在[日志](#状态目录与日志)中找到本轮的 `mcp_sync_bridged`。确认 `serverKeys` 含 `bridge`，`toolsSource` 为 `context` 时表示使用当前会话的工具。`count` 包含一个常驻代理 `capy_bridge_call`，其名称在日志中会脱敏为 `capy_…`。若只有 1 项，说明本次没有同步其他扩展工具。
+
+## 核心特性一览
+
+| 能力 | 使用效果 |
+| --- | --- |
+| 实时模型目录 | 合并公共目录、账号目录和路由信息，免费模型优先显示。 |
+| 原生工具桥 | Capy 通过设备隧道调用客户端声明的工具，默认不把工具表拼进提示词。`capy_bridge_call` 可按名查询或调用中途加载的工具。 |
+| 工作目录对齐 | 命令和相对路径优先使用 DSH 或 Codex 的目录快照，再看 `x-magpie-work-dir`。目录须为本机存在的绝对路径，否则回退到 Capy 工作区。 |
+| 长对话 | 复用线程，通常只发送增量。识别多种客户端压缩摘要后可切短线程。Capy 云端自行压缩时，会核对投递回执并限时等待续流。 |
+| 跨重启续聊 | Magpie 的 Bun 宿主默认用 SQLite WAL 保存会话和响应引用，自动导入旧 JSON，无需第三方数据库依赖。宿主重启时，可跳过未确认的工具操作，在新分支恢复对话。 |
+| 连接与登录 | 设备隧道通过心跳检测掉线并退避重连。短效 Clerk JWT 自动续票，减少长时间排队后误报登录过期的情况。 |
+| 额度卡片 | 分开显示余额、输入输出 Token、缓存读写和无头设备状态。Capy 无每日签到。 |
+| 代理与安全 | HTTP、WebSocket、浏览器登录和附件下载共用代理配置。限制远程附件地址与设备文件路径，日志对敏感字段脱敏。 |
+
+协议、工具映射与线程处理细节见 [docs/internals.md](./docs/internals.md)。
+
+## 模型与免费判定
+
+**只把当前目录标为 `free` 的模型视为零消耗。** 名称、`-ads` 后缀和旧快照都不能保证免费。其他模型可能消耗 Capy credits 或需要自备密钥（BYOK）。实际费用与可用地区以 Capy 为准。
+
+| 常见免费模型示例 | 模型 ID | 说明 |
+| --- | --- | --- |
+| DeepSeek V4.1 Flash 1214 | `deepseek/deepseek-v4.1-flash-1214-ads` | 广告赞助，已验证图片输入 |
+| DeepSeek V4.1 Flash 1017 | `deepseek/deepseek-v4.1-flash-ads` | 广告赞助，已验证图片输入 |
+| GLM-5.3-Flash | `zai/glm-5.3-flash-ads` | 广告赞助 |
+| Particle-1 | `particle/particle-1` | 非广告模型 |
+
+- 插件合并公共目录的免费标记（`billing` 为 `Free`）与账号目录的零价判定。账号侧要求 Capy 自营、可用、非 BYOK，路由未锁定或跳过，输入和输出价格均为 0，列出的缓存读写价格也须为 0。缺价不按零价处理。
+- 路由可补充发现广告模型，但不会把账号目录明确收费、不可用或 BYOK 的条目改成免费。仅从路由发现的广告模型会补上 `none`、`low`、`high`、`max` 四档推理选项。
+- 首次登录拉取前，模型列表可能为空。公共目录缓存 10 分钟，账号目录缓存 5 分钟。实时接口暂不可用时可回用最近快照。
+
+## 常用配置
+
+### Magpie 插件选项（Capy 卡片中的布尔开关）
+
+| 选项 | 默认 | 作用 |
+| --- | --- | --- |
+| 附带会话头 `session-header` | 开 | 有会话 ID 时附加 `x-capy-session`（最多 128 个字符）。关闭只影响这个头。 |
+| 压缩后自动切换短线程 `compaction-switch` | 开 | 开对应 `auto`，关对应 `off`。DSH、Claude Code、Codex、OpenCode 等可直接使用，无需安装脚本。 |
+| 启用 DSH 压缩桥接 `compaction-bridge` | 关 | 启动带鉴权的本机环回接收端，配合可选的 DSH 发送端隔离摘要并核对检查点。支持运行时开关。 |
+
+### 常用环境变量
+
+在启动 Magpie 的环境中设置，改完重启宿主。下表用 `1` 表示开启、`0` 表示关闭，`_MS` 的单位为毫秒。「未设」表示默认不指定该值。
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `MAGPIE_CAPY_PROXY` | 自动 | 指定代理 URL，`off`、`false` 或 `none` 强制直连。 |
+| `MAGPIE_CAPY_BROWSER` | 自动查找 | 指定浏览器登录用的可执行文件路径。 |
+| `MAGPIE_CAPY_COMPACTION_SWITCH` | 随界面，默认 `auto` | 设置后优先于界面。`auto` 识别标准摘要，`off` 关闭自动切换，`always` 放宽到首条非系统消息已替换且非系统消息数未增加的历史，可能误判普通编辑。 |
+| `MAGPIE_CAPY_COMPACTION_BRIDGE` | `0` | 设为 `1` 可强制开启 DSH 接收端。设为 `0` 仍允许界面开启。 |
+| `MAGPIE_CAPY_THREAD_REUSE` | `1` | 复用 Capy 线程，依赖实时通道。 |
+| `MAGPIE_CAPY_THREAD_PERSIST` | `1` | 持久化线程和响应引用。`0` 仅在内存保留这些映射。 |
+| `MAGPIE_CAPY_STORE` | `auto` | 自动选存储，也可指定 `sqlite`（内置 SQLite WAL）或 `file`（JSON）。 |
+| `MAGPIE_CAPY_TOOL_WAIT_MS` | `600000` | 每个工具从排队起独立计时，默认 10 分钟，含审批、执行和回传，最短 1 秒。 |
+| `MAGPIE_CAPY_MCP_RESULT_MAX_CHARS` | `120000` | 单条 MCP 文本保留的 UTF-16 码元数。正数最低按 200 处理，超长约按 7∶3 保留头尾。 |
+| `MAGPIE_CAPY_MAX_REQUEST_MB` | `64` | 请求体上限，单位 MiB。至少为 1，向下取整，无效时用 64。 |
+| `MAGPIE_CAPY_STRIP_COAUTHOR_GUARD` | `0` | 设为 `1` 去掉 Capy 给桥接 Bash 命令添加的 Git 共同署名脚本。 |
+| `MAGPIE_CAPY_STATE_DIR` | 随系统 | 覆盖[状态目录](#状态目录与日志)。使用 DSH 压缩桥接时两端须指向同一目录。 |
+
+未指定插件代理时，依次查找 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`（也识别对应小写名），再查 Windows 系统代理。HTTP 和 WebSocket 对本机地址及 `NO_PROXY` / `no_proxy` 匹配项直连。请让 `*.capy.ai` 使用同一稳定出口，避免跨地区切换。
+
+### 进阶与排障环境变量
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `MAGPIE_CAPY_REALTIME` | `1` | `0` 关闭实时 WebSocket，同时停用线程复用和原生工具桥，工具改用旧 JSON 信封。 |
+| `MAGPIE_CAPY_NATIVE_TOOL_BRIDGE` | `1` | `0` 仅切换到旧 JSON 信封工具模式。实时通道临时故障不会自动切换。 |
+| `MAGPIE_CAPY_PREWARM_DEVICE` | `1` | 未固定设备时，允许后台预连接无头设备。 |
+| `MAGPIE_CAPY_DEVICE_OFFLINE_GRACE_MS` | `30000` | 确认无头设备离线且响应流持续静默达到此时长后中止请求。 |
+| `MAGPIE_CAPY_PROXY_FALLBACK` | 未设 | 默认代理失败时报错。`direct` 允许部分 HTTP 代理故障时直连，可能暴露本机出口。Bun 的 WebSocket 代理适配失败仍拒绝直连。 |
+| `MAGPIE_CAPY_MACHINE_TOOLS` | `files` | 无头设备直接执行的机器工具。`files` 允许工作区和文件操作，`off` 禁用，`full` 还允许远程下发 Bash 命令，风险高。此项不限制客户端工具桥。 |
+| `MAGPIE_CAPY_BASH` | `bash` | 设备直接执行 Bash 命令时用的 shell。 |
+| `MAGPIE_CAPY_DEVICE_NAME` | 主机名 | 无头设备显示名，最长 80 个字符。主机名不可用时尝试用户名，再用 `capy-headless`。 |
+| `MAGPIE_CAPY_WORKTREE_BASE` | `~/.capy/worktrees` | 无头设备临时工作区的根目录。 |
+| `MAGPIE_CAPY_PROVIDER_ID` | `capy` | 覆盖供应商标识。建议保留默认值，本文命令均使用 `capy`。 |
+| `MAGPIE_CAPY_PROJECT_ID` | 未设 | 固定新线程所在的 Capy 项目。 |
+| `MAGPIE_CAPY_DEVICE_ID` | 未设 | 指定设备。指向其他设备时，该回合不连接插件自己的无头设备。 |
+| `MAGPIE_CAPY_WORKSPACE` | 未设 | 固定工作区，接受 `linked:<绝对目录>`、`worktree`、`worktree:repo1,repo2` 或 JSON 对象。 |
+| `MAGPIE_CAPY_PROMPT_VARIANT` | `auto` | `auto` 和 `default` 不指定变体。`minimal` 显式尝试精简版，普通新建线程遇 403 可退回默认。 |
+| `MAGPIE_CAPY_THREAD_TTL_MS` | `21600000` | 复用记录默认保留 6 小时。 |
+| `MAGPIE_CAPY_THREAD_MAX` | `256` | 线程复用记录数量上限。 |
+| `MAGPIE_CAPY_REUSE_ON_COMPACTION` | `1` | 允许有明确标识的会话核对变更后的完整历史。`0` 也会关闭依赖这项核对的自动摘要识别，普通失配请求可能重建线程。 |
+| `MAGPIE_CAPY_CONTEXT_WARN_RATIO` | 未设 | 正数启用按窗口比例预警。启用轮换后，未指定比例时采用 `0.8`。 |
+| `MAGPIE_CAPY_CONTEXT_WARN_TOKENS` | 未设 | 正数启用绝对 token 数预警，优先于比例，记录 `context_usage_warning`。 |
+| `MAGPIE_CAPY_CONTEXT_ROTATE` | `0` | 设为 `1` 开启按用量轮换，优先用服务端压缩阈值，缺失时才按窗口比例计算。 |
+| `MAGPIE_CAPY_CONTEXT_ROTATE_TOKENS` | 未设 | 正数可独立启用轮换，优先于服务端阈值。要完全关闭轮换，须同时清除此值并关闭轮换开关。 |
+| `MAGPIE_CAPY_CONTEXT_ROTATE_RATIO` | `0.95` | 轮换的备用窗口比例，单设此项不会开启轮换。 |
+| `MAGPIE_CAPY_CONTEXT_ROTATE_COOLDOWN_MS` | `60000` | 成功轮换后的最短间隔。还须先观察到用量回落，再次达到阈值才会轮换。 |
+
+项目、设备和工作区三项只要指定一项，就跳过整组自动匹配。全部留空时，插件按 `x-magpie-work-dir` 尝试匹配关联项目和目录，匹配不到时使用临时工作区。
+
+<details><summary>自定义宿主直接加载插件时的初始化参数</summary>
+
+- 直接调用 `CapyAuthPlugin` 时，第二个参数可指定 `providerId`、`projectId`、`deviceId`、`workspace`、`promptVariant`、`proxy`，未指定时按上表解析。`toolsEnabled`、`realtime`、`prewarmDevice` 默认开启，后两项也可由对应环境变量关闭。
+- 自动切换依次读取环境变量、`compactionSwitchMode`、`compaction-switch`、界面开关，最后默认 `auto`。`compactionBridge` 或 `compaction-bridge` 为 `true` 可主动启用桥接，默认不强制开启。启用后默认启动监听，将 `compactionBridgeServer` 设为 `false` 可只保留内存处理。
+
+</details>
+
+### DSH 可选扩展
+
+普通压缩切换无需安装。需要下列功能时，在本仓库源码根目录运行对应脚本。两者默认均未安装。
+
+- 要**隔离摘要请求**，请打开 `compaction-bridge`，运行 `node scripts/setup-dsh-compaction-bridge.mjs`。DSH 在手动、压力或溢出压缩时登记摘要并提交检查点。只隔离登记且匹配的请求。接收端不可用、超时或无法核对工具图片时，DSH 仍按原流程压缩。
+- 要**按需加载 MCP**，请运行 `node scripts/setup-dsh-mcp-on-demand.mjs`，将 Magpie 托管的 `magpie-mcp-*` 改为按需加载，常驻 `load_tools`。可用 `DSH_MCP_PROFILE` 指定配置，默认 `desktop`。
+
+脚本在 `DSH_HOME`（默认 `~/.dsh`）的 `cordis.patch.yml` 写入独立标记块，并分别生成 `capybridge-compaction-bridge.cjs` 或 `mcp-on-demand-patch.cjs`。在原命令后加 `--uninstall` 可卸载对应扩展。安装和卸载后均需重启 DSH。
+
+## 常见问题（FAQ）
+
+### 模型不可用或额度显示异常怎么办？
+
+| 现象 | 建议操作 |
+| --- | --- |
+| 目录为空或客户端找不到模型 | 先用 `magpie provider models capy` 核对登录与完整 ID，再用对应的 `magpie models` 命令检查客户端可见范围。 |
+| 401 登录失效 | 插件最多复用短效 Clerk JWT 35 秒，能读到过期时间就提前 20 秒停止复用。会话请求遇到鉴权过期会换票重试一次。仍报错时重新登录 Capy。 |
+| 403 `region_unsupported` | 核对当前出口地区和代理分流。所在地区不支持广告模型时，选用当地可用的非广告模型。 |
+| 403 `ads_not_loaded` | 用官方网页或桌面端打开对应线程，等广告卡片加载后再试，或改用非广告模型。插件的广告预检不能保证通过。 |
+| 403 `AccountSuspended` | 账号已暂停，插件会暂停设备配对尝试 60 秒。请到 Capy 查看账号状态或申诉。 |
+| 429 或一直排队 | 按提示的等待时间重试，减少并行请求。插件声明的最大并发数为 2，广告模型还受上游槽位限制。 |
+| 余额显示 0% | 「未返回余额 · 免费模型可用」表示上游未返回金额。额度卡片会另行标出「余额已用尽」。设备连接状态不计入额度。 |
+
+### 客户端压缩后，为什么云端占用没降？
+
+- **自动切换需要压缩后的完整历史。** 保持会话标识、模型和工作目录不变，随历史提交具体新问题。插件默认识别首条非系统消息中的标准摘要，核对编辑、记忆更新和工具配对。原线程空闲或失败、没有待处理工具且短历史无需裁剪时，才可安全切换。只发 `/compact` 字样或增量引用不会触发自动识别。
+- **原线程可能保留旧上下文。** 若只核对了末尾消息，插件可能继续使用原线程。输入用量优先反映线程当前占用，可能含历史，不能据此推算单轮费用。用日志中的 `jam_rotation_committed` 确认切换。
+- **Capy 云端也会自动压缩。** 已有投递回执的复用线程若尚无正文或待交付工具，插件会在确认压缩后最多再等 15 秒接收后续输出。插件不输出或记录云端摘要正文。若仍提示 502「原消息已送达」，先查看原线程和工具结果，避免重复提交。
+- **按用量轮换**默认关闭。增量请求、历史不完整、上轮答复无法核对或有工具待回填时会推迟。切换失败保留原映射，看到部分输出后请先核实进度。
+
+### 工具不见了，或命令跑错了目录？
+
+1. 确认客户端本轮声明了该工具，Capy 端只启用 `bridge`，并核对 `mcp_sync_bridged`。同步后新加载的工具可让模型用 `tools.bridge.capyBridgeCall` 查询和调用。例如传 `{"name":"web_search","describe":true}` 只查参数，执行时传准确的 `name` 和 `arguments`。
+2. 在客户端重新打开正确目录，再让模型只读核对。桥接会重定向 Capy 自动创建的临时 worktree 路径，保留用户指定的其他绝对路径和显式工作目录。Windows 上 DSH 的 PowerShell 工具和 Codex 的 `exec_command` 执行 POSIX 命令时需要 Git Bash。
+
+### 工具超时、断流或宿主重启后怎么继续？
+
+**先核对文件、输出和进程。** 取消、断线或等待超时都不保证本地命令停止。不要盲目原样重试写入、提交或部署。
+
+- **实时订阅未确认**时，若原工具桥仍在等待，可在连接恢复后重传已有结果。连接和订阅确认合计最多等待 12 秒，工具计时继续。部分并行调用超时，其他调用继续等待。
+- **400 工具已超时或结果无法确认**时，只回传旧结果会被拒收。保留原目录和完整对话，追加具体问题，例如「请根据已有记录说明上次完成了哪些步骤，哪些文件还需核实，先不要执行命令」。整批超时或已结算后断流的记录能核对时，可在原线程接续。
+- **宿主重启或插件重载**后，新宿主不会接管旧工具桥。请在原对话追加具体新问题。确认旧宿主已退出或正常关闭、原线程空闲或失败、本实例无待办或预留调用，并核对历史和目录后，插件可在隔离分支恢复。首轮只答文字，不重放旧工具，收到完整答复后再用工具。
+- 遇到 **400 历史冲突或引用过期**，请恢复所选分支的完整历史，或从最后一条完整答复另开会话，补充已核实的进度。Responses 客户端移除失效的 `previous_response_id`，带完整历史和新问题重发。单发「继续」无法补齐记录。
+- 遇到 **503 会话忙、等待处理或设备离线**，先检查待审批操作和在途请求，等线程空闲或设备重连。若只有推理或正文中断，请先核对原线程，插件不会把推理当成最终答复。
+
+## 状态目录与日志
+
+| 系统 | 默认状态目录 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\magpie-capy-desktop` |
+| macOS | `~/Library/Application Support/magpie-capy-desktop` |
+| Linux 等 | `$XDG_STATE_HOME/magpie-capy-desktop`，未设时为 `~/.local/state/magpie-capy-desktop` |
+
+**从旧版升级时沿用原状态目录。** `auto` 在 Bun 中使用 SQLite WAL。Node.js 需有内置 SQLite 且满足对应版本要求（24.x 从 24.15 起，25.x 从 25.7 起，26.x 及更高版本均可）。其他运行时（含 Node 22）默认使用 JSON。只有 SQLite 初始化失败时才会告警并回退 JSON，运行中写入失败不会切换后端。
+
+- SQLite 按账号一次性导入有效的 `threads-*.json`，保留原件。后续进度只写 `conversations.sqlite`，切回 `file` 只能看到 JSON 中的进度。请勿单独删除 `-wal` 或 `-shm` 文件。
+- `model-catalog.json`、`client-tools.json` 和 `desktop-version.json` 分别缓存模型、工具清单和桌面端版本。`invocation-ledger.json` 只保存工具防重摘要。
+- **请勿外发状态目录。** `headless-*.json` 保存设备凭据，Windows 使用 DPAPI 保护令牌，其他平台以明文保存。启用本机桥接后，`compaction-bridge.json` 含临时访问令牌。清空状态会丢失会话映射和设备配对。
+
+Windows 日志位于 `%LOCALAPPDATA%\Magpie\logs\app.log`。按插件 `capy` 和下列事件名查找，分享前请再次脱敏。
+
+| 排查目标 | 事件名 |
+| --- | --- |
+| 工具同步、线程复用 | `mcp_sync_bridged`、`reuse_continue`、`reuse_compaction_reconciled` |
+| 压缩识别、切换提交、用量 | `compaction_auto_switched`、`jam_rotation_committed`、`context_usage_sample` |
+| 云端压缩与续流 | `cloud_compaction_observed`、`cloud_compaction_continued` |
+| 设备和宿主恢复 | `device_stall_aborted`、`device_tunnel_reconnected`、`host_restart_recovery` |
+
+## 已知限制
+
+### 工具与会话
+
+- **新工具通知只随 MCP 文本结果返回。** 同步后新增的工具，只有在结算时实际把通知附到 MCP 文本末尾，才算已报告，同一批只提示一次。`bash`、`read` 或图片先返回不会消耗通知。一直没有 MCP 文本结果就不会单独推送。
+- **工具按线程隔离。** 有线程时只用当前声明或同线程未过期的清单做发现。无会话的设置页可显示最近的缓存。查参数、执行和交付新调用仍须核对当前声明。普通消息省略 `tools` 不沿用旧表，匹配的结果回填可省略。显式 `tools: []` 允许回填但禁止新调用。
+- **调用限制仍生效。** 匹配到多个同等候选或原生工具无法映射时，桥接拒绝猜测。`tool_choice` 可禁用或指定工具，要求调用却只返回正文会报错。`parallel_tool_calls=false` 时不接收第二个并发调用。
+- **内置工具通知有上限。** 同一次实时响应累计计数，不分工具名。第 6 次计入时结束本轮并尝试中断线程。原生桥下 `execute` 和可桥接工具的通知不计数。`web_fetch` 或 `web_search` 通知不能证明请求已执行，也不会触发客户端重复调用。
+- **防重有期限。** 同编号、同内容的调用可等待原操作或读取本进程缓存，内容冲突会被拒绝。结果正文仅存内存，合计最多 32 MiB。结果与磁盘摘要各最多 256 条、保留 30 分钟。重启、编号缺失或记录过期后可能无法确认结果。共享状态目录的实例请统一版本和存储后端，避免同时操作同一会话。
+- **长输出可能只在内存中。** 可核对的 `~/.capy/tool-outputs` 转存支持文件工具分页读取，命令行和其他进程不可见。单份上限 8 MiB，共 64 份、16 MiB，空闲 30 分钟失效。无法核实归属的普通文件操作仍可能在项目下创建 `~` 目录。
+- **会话标识应稳定且独立。** 并行会话和子代理分别传 `x-magpie-session`、`x-magpie-subagent`，也支持 Claude Code、OpenCode 会话头。无标识时普通请求通常至少需 3 条消息，同目录、同首问和相同历史仍可能混淆。
+- **回退不会撤销已执行的操作。** 有标识的完整历史最多保留 16 个回退核对点。改问可另建分支，旧响应仍指向原线程。单独的 DSH 记忆或环境快照不能发起任务。记忆更新与追问无法唯一匹配时，可能返回 400。
+- **切换后请保留最新响应 ID。** 成功轮换会使旧 ID 失效，插件随后会尝试清理无引用且无待办的旧线程。关闭自动识别仍会核验 DSH 桥接检查点。桥接提交的防重记录只在当前实例保留 5 分钟。压缩保存失败、切换结果不明或原问题尚未答复时，请先核实进度再继续。
+
+### 兼容接口与附件
+
+- 插件提供 `GET /models`、`POST /chat/completions` 和 `POST /responses`，支持流式与非流式输出。Claude Code 通过 Magpie 适配，插件没有原生 Anthropic Messages 入口。Chat 可传 `conversation_id`，Responses 可用 `conversation` 或 `previous_response_id` 续聊，`store: false` 不登记本次响应引用。
+- 原生工具桥已配置但实时通道暂不可用时，工具请求返回可重试的 503 `upstream_unavailable`。只有新线程尚无输出且遇到连接故障或空结束时，才可能改读同一线程的公共事件流。
+- `max_tokens`、`max_completion_tokens` 和 Responses 的 `max_output_tokens` 只按本地估算截断正文，不含推理或工具参数。Chat 的 `stop` 最多 16 条，每条不超过 256 个字符。`response_format` 和 `text.format` 只提示模型输出 JSON，插件不校验 Schema。
+- 两种接口的 `temperature`、`top_p` 只接受默认值 1。Chat 只支持 `n=1`，`presence_penalty` 和 `frequency_penalty` 只接受 0，不支持启用 `logprobs`、`top_logprobs`、`seed` 或非空 `logit_bias`。不支持的取值会返回 400。
+- 提示词超过 100 万字符可能被裁剪。默认设置下，请求体超过 64 MiB 会返回 413。附件支持 data URL、裸 Base64 和公网 HTTP(S) 链接（端口 80 或 443），最多 32 个、合计 128 MiB，单文件另有 250 MiB 上限。续聊通常只上传新增文件，历史链接仍会校验，过期可能导致失败。
+- 本地读图需要客户端声明相应工具。工具回传不另发新附件，补图请随下一条普通消息提交。
+
+## 开发与验证
+
+使用 Node.js `^22.19.0 || >=24.0.0`。在源码根目录运行。下例用 Bash 为离线测试单独指定临时状态目录。
+
+```bash
+node --no-warnings scripts/privacy-scan.mjs
+MAGPIE_CAPY_STATE_DIR="$(mktemp -d)" node --no-warnings scripts/check.mjs .
+MAGPIE_CAPY_STATE_DIR="$(mktemp -d)" node --test tests/*.test.mjs  # 仅跑测试
+npm pack --dry-run
+```
+
+PowerShell 可用临时目录隔离状态。下面的写法会清理目录和当前进程的环境变量，并保留测试退出码。
+
+```powershell
+$state = Join-Path ([System.IO.Path]::GetTempPath()) ("capy-offline-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $state | Out-Null
+$exitCode = 0
+try {
+  $env:MAGPIE_CAPY_STATE_DIR = $state
+  node --no-warnings scripts/check.mjs .
+  $exitCode = $LASTEXITCODE
+} finally {
+  Remove-Item Env:\MAGPIE_CAPY_STATE_DIR -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $state -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit $exitCode
+```
+
+`check.mjs` 包含 9 项品牌与元数据检查和全量语义测试（1.0.1 共 2653 项）。修复请附回归测试，详见 [维护约定](./AGENTS.md)。[反馈问题](https://github.com/y1297053372/magpie-capy-plus/issues) 时请附 Magpie 和插件版本、模型 ID、复现步骤、出口地区与脱敏报错，勿附凭据、原始日志或状态文件。
 
 ## 参考源与许可
 
-- 上游主体：[wengchengjian/magpie-capy-desktop](https://github.com/wengchengjian/magpie-capy-desktop)（MIT，0.3.18）——本仓库在其基础上二次开发，保留原 MIT LICENSE 与 NOTICE。
-- 协议与工程参考：`baiz329/magpie-capy-server`（MIT）、`haohaomin/capy2api-go`（MIT）、`pingmike2/capy-magpie`（MIT）、`B1NXiN/Capy-Proxy`（MIT）、`ThanatosXingYu/Capy2Api`（MIT），以及社区公开协议笔记中的接口事实（完整列表与许可说明见 [NOTICE.md](./NOTICE.md)）。
-
-本仓库新增代码以 **MIT** 许可发布；使用本插件即表示你理解逆向接口与 Capy 服务条款带来的账号风险。
+- 本仓库 `magpie-capy-plus` 基于 [wengchengjian/magpie-capy-desktop](https://github.com/wengchengjian/magpie-capy-desktop)（MIT，0.3.18）二次开发，保留原始版权、[LICENSE](./LICENSE) 与 [NOTICE.md](./NOTICE.md) 归属声明。
+- Capy 协议实现按 MIT 许可从 [baiz329/magpie-capy-server](https://github.com/baiz329/magpie-capy-server) 的 TypeScript 源码转写为 ESM。另参考 `haohaomin/capy2api-go`、`pingmike2/capy-magpie`、`B1NXiN/Capy-Proxy`、`ThanatosXingYu/Capy2Api` 等社区项目，完整来源及各自许可见 [NOTICE.md](./NOTICE.md)。
+- 本仓库新增代码以 [MIT 许可](./LICENSE) 发布。
