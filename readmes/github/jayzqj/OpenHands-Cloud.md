@@ -4,9 +4,31 @@
 
 ## 三步开始
 
-1. **安装**：[在 Magpie 中打开插件](https://usemagpie.ai/p/github/jayzqj/OpenHands-Cloud)，点击「安装」。已安装可跳过。
-2. **登录**：在「供应商 → OpenHands-Cloud」中选择浏览器登录，或填写 Cloud API Key（不是 LLM Key）。
-3. **选模型**：点击「重新获取模型」，切到「供应商列表」勾选模型。回到 Codex，选择该模型即可开始对话。
+### 1. 安装并启用
+
+[在 Magpie 中打开 OpenHands-Cloud](https://usemagpie.ai/p/github/jayzqj/OpenHands-Cloud)，点击「安装」并启用。也可以在终端执行 `magpie plugin add github:jayzqj/OpenHands-Cloud`。
+
+### 2. 登录 OpenHands Cloud（二选一）
+
+打开 Magpie →「供应商」→「OpenHands-Cloud · 云端一对一」，进入登录窗口。使用终端的用户可运行 `magpie plugin login openhands-cloud`，按提示选择登录方式。
+
+**方式一：浏览器登录（推荐）**
+
+选择「浏览器登录 OpenHands Cloud」。在打开的网页中登录，核对授权码与 Magpie 显示的一致后确认授权。返回 Magpie，看到「已登录」即可，不需要再填密钥。
+
+**方式二：手动配置 API Key**
+
+1. 登录 OpenHands Cloud，打开 [Settings → API Keys](https://app.all-hands.dev/settings/api-keys)。
+2. 点击 **Create API Key**，给密钥起个名字（例如 `Magpie`），创建后复制完整密钥。注意不要复制同页的 **LLM Key**。
+3. 回到 Magpie 的登录窗口，选择「OpenHands Cloud API Key」，将密钥粘贴到「OpenHands Cloud API Key（非 LLM Key）」输入框，提交后确认显示「已登录」。
+
+只粘贴密钥本身，不加 `Bearer` 前缀，也不要把密钥发到 Codex 对话里。
+
+### 3. 选择模型并验证
+
+1. 在 Magpie 的供应商页面点击「重新获取模型」，切到「供应商列表」而非「仅所选」，勾选想用的模型并点击「保存」。
+2. 在 Codex 中选择该供应商的模型，发送 `OH 用量`。能看到账号额度，说明插件已连通 OpenHands Cloud。这个操作不会新建云端会话。
+3. 要试一次真实对话，可以发送「只回复：连接成功」。首次任务需要等待沙箱启动，收到回复后发送 `OH 状态` 可查看绑定的云端会话。
 
 > **发送前请注意**：插件默认同步全局规则全文。消息、同步的规则、选用的技能内容和本机工具返回的结果都会原样发送到云端，不做脱敏。可在供应商的「插件选项」中关闭规则同步或本机工具，建议保留客户端审批。
 
