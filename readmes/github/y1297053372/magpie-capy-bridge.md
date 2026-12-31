@@ -180,7 +180,7 @@ Magpie 插件选项界面目前仅支持布尔开关，日常常用开关如下�
 | `MAGPIE_CAPY_THREAD_REUSE` | `1` | 复用 Capy 线程，依赖实时通道。 |
 | `MAGPIE_CAPY_THREAD_PERSIST` | `1` | 持久化线程和响应引用。`0` 仅在内存保留这些映射。 |
 | `MAGPIE_CAPY_STORE` | `auto` | 自动选存储，也可指定 `sqlite`（内置 SQLite WAL）或 `file`（JSON）。 |
-| `MAGPIE_CAPY_TOOL_WAIT_MS` | `600000` | 每个工具从排队起独立计时，默认 10 分钟，含审批、执行和回传，最短 1 秒。 |
+| `MAGPIE_CAPY_TOOL_WAIT_MS` | `900000` | 每个工具从排队起独立计时，默认 15 分钟（高于 DSH 等客户端 10 分钟自动转后台阈值），含审批、执行和回传，最短 1 秒。 |
 | `MAGPIE_CAPY_MCP_RESULT_MAX_CHARS` | `120000` | 单条 MCP 文本保留的 UTF-16 码元数。正数最低按 200 处理，超长约按 7∶3 保留头尾。 |
 | `MAGPIE_CAPY_MAX_REQUEST_MB` | `64` | 请求体上限，单位 MiB。至少为 1，向下取整，无效时用 64。 |
 | `MAGPIE_CAPY_STRIP_COAUTHOR_GUARD` | `0` | 设为 `1` 去掉 Capy 给桥接 Bash 命令添加的 Git 共同署名脚本。 |

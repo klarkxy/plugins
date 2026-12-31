@@ -24,7 +24,7 @@
 | 双账号同时在线 | 两个 provider 各自登录、各自计费，`magpie accounts` / `magpie quota` 里各占一行 |
 | 聊天 | `/official/v1/chat/completions`（OpenAI 兼容，流式/非流式均可），模型实时读取 `/official/v1/models` |
 | 额度卡片 | 积分余额、连签天数、5 小时 / 7 天请求点数窗口（`magpie quota` 可见） |
-| 每日自动签到 | Magpie 的插件签到钩子 `auth.checkin`：每天（默认 09:00）逐账号 `POST /user/growth/checkin`，已签则返回 `done`，否则 `claimed` 并带回积分与连签天数 |
+| 每日自动签到 | Magpie 的插件签到钩子 `auth.checkin`：每天（默认 09:00）逐账号 `POST /user/growth/checkin`，已签则返回 `done`，否则 `claimed` 并带回积分与连签天数（已实测领取成功，见下文） |
 | 不装 BosAgent | 凭据存在 Magpie 自己的 `plugin-auth.json`，BosAgent 可卸载；请求由插件在本地用设备私钥实时签名 |
 
 ## 安装
@@ -43,7 +43,7 @@ cd G:/AI/Magpie
 装好后 `magpie plugin list` 里应出现：
 
 ```
-github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.0)  on
+github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.2)  on
   bosagent-cn (BosAgent 国内版, 6 models)  signed in as ...
   bosagent-global (BosAgent 海外版, 2 models)  signed in as ...
 ```
@@ -100,23 +100,35 @@ cd G:\AI\Magpie\bun
 
 ## 自动签到
 
-1. 在 Magpie 设置里打开对应插件的「每日签到」开关（本机已代为开启，写在 `~/.config/magpie/settings.json` 的 `pluginCheckins`）：
+**界面在哪**：Magpie → **供应商** → 点开 **BosAgent 国内版 / BosAgent 海外版** → 展开 **高级** → **签到** 分组：
+
+- 第一行「BosAgent 国内版 · 每日自动签到」切到 **开启**（本机已开启）；同组还有「所有供应商的签到时间 09:00」「此供应商的签到时间（跟随所有供应商）」「参与『全部签到』」和 **立即签到**。
+- 若打开供应商弹窗时「高级」里只有「路由 / 备用」而看不到「签到」：这是 Magpie 前端的显示缓存——插件签到栏的 DOM 要等设置页渲染或数据刷新之后才建立。**点一次右上角齿轮（设置）再关掉、点顶部刷新按钮，或重启 Magpie**，重新打开该供应商弹窗就会出现（海外版同理）。
+
+后台开关在 `~/.config/magpie/settings.json` 的 `pluginCheckins`（本机已代为开启）：
 
    ```json
    "pluginCheckins": { "bosagent-cn": true, "bosagent-global": true }
    ```
 
 2. 每天到 `checkinAt`（当前 `09:00`）时，Magpie 会对每个开启的账号调用插件的 `auth.checkin`：
-   - 先 `GET /user/growth/overview`，今日已签 → `done`；
-   - 否则 `POST /user/growth/checkin` `{}` → `claimed`，返回 `credit`（本日积分）与 `streak`（连续天数）。
-3. 签到以 **UTC 00:00** 换日（北京时间 08:00）。`until` 返回下一个 UTC 零点。
-4. 想立刻签到：Magpie 设置 → 用量/插件 里该账号的 **立即签到** 按钮（等价于调用同一个 `checkin` 钩子）。
+   - 先 `GET /user/growth/overview`，今日已签（`state.checked_in_today` / `checkin_progress.today_checked`）→ `done`，`credit` 取 `expected_base_amount + expected_bonus_amount`（例：`+20` / `+100`），`streak` 取 `streak_days`；
+   - 否则 `POST /user/growth/checkin` `{}` → `claimed`，返回 `credit`（`total_amount`）、`streak`（`streak_day`），并再读一次 overview 刷新积分；
+   - 接口报“不符合条件” → `ineligible`；401/403 → `failed` 且 `signIn: "expired"`；网络错误 → `failed` 并带原因。
+3. 签到以 **UTC 00:00** 换日（北京时间 08:00），接口 `POST /user/growth/checkin` 幂等（已签会返回当日既有记录）。`until` 返回下一个 UTC 零点，告诉 Magpie 什么时候再来。
+   - 北京 00:00–08:00 之间触发时，服务端仍算“昨天”：插件会返回 `done`（不重复计账），等到 UTC 换日（08:00）后的那次调用才会真正 `claimed`。
+   - 若 `POST` 返回的 `business_date` 还是昨天（恰好在换日瞬间调用），插件按 `done` 处理，不会把昨天的记录算成今天的领取。
+4. 想立刻签到：Magpie 设置 → 用量/插件 里该账号的 **立即签到** 按钮（等价于调用同一个 `checkin` 钩子），或直接用附带的脚本：
 
-手动验证单个账号的签到状态：
+   ```powershell
+   cd G:\AI\Magpie\bun
+   .\bun.exe run "G:\AI\Agent\WorkBuddy Space\2026-12-31-22-22-19\magpie-plugin-bosagent\tools\checkin.mjs"        # cn / global 都跑
+   .\bun.exe run "G:\AI\Agent\WorkBuddy Space\2026-12-31-22-22-19\magpie-plugin-bosagent\tools\checkin.mjs" cn     # 只跑国内版
+   ```
 
-```powershell
-.\magpie.com quota | Select-String bosagent
-```
+   输出形如 `bosagent-cn: {"outcome":"done","credit":20,"streak":1,"message":"今日已签到 +20 积分（连续第 1 天，当前积分 10619.03）","until":"2027-01-01T00:00:00.000Z"}`。
+
+已实测（2026-12-31 UTC）：两账号签到奖励均已入账（国内 `+20` 积分、海外 `+100` 积分，`event.reason = "daily checkin"`），Magpie 日志记录 `plugin check-in: 18257777977 · 国内版: done` / `zhengfreeman@gmail.com · 海外版: done`，记录写在 `~/.config/magpie/plugin-checkin.json`。
 
 ## 在 Magpie 里用 BosAgent 模型
 
@@ -125,7 +137,23 @@ cd G:\AI\Magpie\bun
 - 国内版：`bosagent-cn/DeepSeek-V4.1-Flash`、`bosagent-cn/GLM-5.3-Flash`、`bosagent-cn/gpt-6-luna`、`bosagent-cn/gpt-6.2-astra`、`bosagent-cn/gpt-6.2-sol`、`bosagent-cn/gpt-6.3-astra`
 - 海外版：`bosagent-global/DeepSeek-V4.1-Flash`、`bosagent-global/GLM-5.3-Flash`
 
-模型列表每次登录后都会从 `/official/v1/models` 实时刷新（上限、倍率随账号实际返回更新）。支持推理档位（`reasoning_effort`：low / medium / high / xhigh / max，按模型自身支持情况）。
+模型列表每次登录后都会从 `/official/v1/models` 实时刷新（上限、倍率随账号实际返回更新）。各模型选项（2027-01-01 按官方 `/official/v1/models` 与真实聊天接口逐项核对）：
+
+| 模型（两区相同） | 上下文 | 最大输出 | 推理档位（`reasoning_effort`） | 默认档位 | 图片输入 | 倍率 `multiplier` |
+|---|---|---|---|---|---|---|
+| DeepSeek-V4.1-Flash | 524,287 | 524,288 | low / high / xhigh / max | high | 支持 | 1× |
+| GLM-5.3-Flash | 524,287 | 524,288 | low / medium / high | medium | 支持 | 1× |
+| gpt-6-luna（仅国内） | 1,058,575 | 32,768 | low / medium / high / xhigh / max | high | 支持 | 1.71× |
+| gpt-6.2-astra（仅国内） | 1,058,575 | 32,768 | low / medium / high / xhigh / max | high | 支持 | 51.23× |
+| gpt-6.2-sol（仅国内） | 1,058,575 | 32,768 | **无**（非推理模型，传 `reasoning_effort` 返回 400 `INVALID_MODEL_PARAMETER`） | — | 支持 | 13.71× |
+| gpt-6.3-astra（仅国内） | 1,058,575 | 32,768 | low / medium / high / xhigh / max | high | 支持 | 51.23× |
+
+- 这些模型都是 `reasoning_required: true`，官方客户端同样不提供 `off`/`none` 档位；不要给它们传 `none` / `minimal` / `ultra`（实测均返回 400 `INVALID_MODEL_PARAMETER`）。
+- 不传 `reasoning_effort` 时服务端按 `default_reasoning_effort` 处理（如 DeepSeek 仍会思考）。
+- `/official/v1/models` 没有模态字段，图片输入是逐个用真实 `image_url` 请求验证的（8 个模型全部能把纯色图认成 “Red”；国内/海外版 GLM、国内 DeepSeek 及 gpt-6 全系已测）。
+- 中国大陆区 `gpt-6.2-astra` / `gpt-6.3-astra` 偶发上游 `429 UPSTREAM_RATE_LIMITED`（官方上游限流，与插件无关）。
+- `gpt-6.2-sol` 的 ID 与 models.dev 上的 OpenAI 推理模型同名，Magpie 会从 models.dev 给它补上 `low..max` 档位（`magpie model efforts` 里会注明 “the model's own from models.dev”）。插件在转发聊天请求时会按真实模型列表**剥离 `reasoning_effort`**（签名用的是剥离后的 body），所以即使 Magpie 给这个模型配了档位，请求也不会 400；想让界面也不显示档位可执行 `magpie model efforts bosagent-cn/gpt-6.2-sol off`。
+- Magpie 的 provider 里只有**勾选（ticked）**的模型才会出现在模型列表和网关 `/v1/models` 里；若提示 “is not one of the models ticked …”，用 `magpie provider models bosagent-cn +GLM-5.3-Flash` 勾选（本机已把国内 6 个、海外 2 个全部勾上）。
 
 ## 工作原理
 
@@ -160,6 +188,7 @@ magpie-bosagent/
 ├─ opencode.mjs           # OpenCode 1.x / Magpie 插件宿主加载的入口（只导出插件函数）
 ├─ index.mjs              # 全部实现：签名、登录、聊天 fetch、模型、额度、签到
 ├─ tools/export-creds.mjs # 从本机 BosAgent meta.db 导出凭据 JSON（迁移用）
+├─ tools/checkin.mjs      # 用 Magpie 里已登录的账号立刻跑一次签到钩子
 ├─ test/signing.test.mjs  # 单元测试（npm test）
 ├─ .github/workflows/     # ci.yml（测试）、publish.yml（打 v* tag 发 npm + Release）
 ├─ CHANGELOG.md
@@ -170,7 +199,7 @@ magpie-bosagent/
 ## 开发与发布
 
 ```sh
-npm test             # node --test test/signing.test.mjs，8 个用例
+npm test             # node --test test/signing.test.mjs，14 个用例
 npm pack --dry-run   # 查看将发布到 npm 的文件
 ```
 
@@ -181,4 +210,6 @@ npm pack --dry-run   # 查看将发布到 npm 的文件
 - **未实现“手机扫码绑定新账号”**。BosAgent 桌面端的登录是 `/pc/binding/*` 扫码/6 位码绑定流程（需手机 App 确认并登记 PC 绑定密钥）。没有该流程，就无法在**从未登录过**的机器上凭空新增账号——请先用 BosAgent 客户端登录一次再“导入”（或从别的机器导出凭据“粘贴”）。账号一旦导入，之后不再需要 BosAgent。
 - 凭据与这台电脑的设备绑定（`deviceId` / `pcBindingId`），换机器需要重新导入或导出全部字段。
 - 签到依赖账号处于“已绑定电脑且有效”状态；若官方解绑/封禁，接口返回 401，需重新登录导入。
+- 签到日按 UTC（北京 08:00 换日），Magpie 的“今天”按本地日期，两者在北京 00:00–08:00 之间会错开：此时手动签到只会得到 `done`，真正的当日领取发生在 08:00 UTC 换日之后（每日 09:00 的自动签到不受影响）。
+- 海外版 `DeepSeek-V4.1-Flash` 在测试时返回过 `202 pending`（`operation_id`，`/official/v1/operations/<id>` 一直 pending），属官方服务端排队/限流；国内版同模型正常，GLM 两区正常。
 - 仅供管理你自己的账号使用；自动化签到与多账号同时在线可能与 BosAgent 用户协议存在冲突，风险自负。
