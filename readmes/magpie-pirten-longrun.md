@@ -1,6 +1,6 @@
 # Magpie Pirten 长程 LongRun
 
-独立的 Magpie 供应商插件，用于继续被 Pirten 会话边界打断的 Responses 对话：
+独立的 Pirten 长程运行时，同时提供 Magpie 供应商适配器和无需 Magpie 的本地 Responses 服务，用于继续被会话边界打断的 Responses 对话：
 
 - `本会话累计调用已达 100 次上限`
 - `当前会话已达 100 轮上限`
@@ -68,7 +68,7 @@
 
 - Magpie 的 unary `/responses/compact` 端点不交给插件 provider；实际链路是 Magpie 让 Codex 在普通 `/responses` 上用 `compaction_trigger` 或标准摘要提示压缩，再由插件接管。`compaction_trigger` 会被放进 `tools: []` 的摘要请求，插件在没有顶层或内联工具声明时识别这类请求；若 loader 直接收到 `/responses/compact`，也走同一处理，不转发给 Pirten。Pirten 不支持原生上下文压缩，因此默认 `compactionMode: "local"` 在本地生成确定性交接摘要；设为 `compactionMode: "model"` 时，会先清理全部压缩元数据、媒体、旧压缩项和工具声明，按条稳定摘录成功的大工具输出、保留失败输出，再把历史编码成文本检查点并通过本机 Magpie 网关的普通 `POST /v1/responses` 调用配置的非 Pirten `<provider>/<model>`。模型成功后，返回内容会与最多 12000 字符的本地确定性锚点合并，保留首条任务、最新要求、关键结论和诊断行；上游失败、空回复、不完整响应或异常时回退完整本地摘要。路由组或 fallback 回落到本插件时只返回本地摘要，不再转发给 Pirten。生成摘要后记录待交接指纹，按上方轮次交接条件判断是否轮换。普通指令中的摘要相关文字按常规对话处理。
 - 历史回放里的 `type: "compaction"` / `compaction_summary` 会展开为纯文本用户消息（支持 `magpie1:` 摘要），`context_management` 中的 compaction 配置和 `x-codex-turn-metadata` 里的压缩标记在出站前移除。
-- 客户端回传本插件刚生成的摘要时，仅在账号、会话别名和摘要正文全部匹配时补回最近的真实问答及已配对工具记录，跳过客户端已保留的尾部；该恢复路径用于压缩后仍在工具循环或等待交接条件满足的会话。每个插件实例在内存中最多保留 16 份脱敏记录，每份最多 48K 估算 token，有效期 2 小时。重启后可校验交接指纹，原始问答只能从客户端提供的历史中取得。
+- 客户端回传本插件刚生成的摘要时，仅在账号、会话别名和摘要正文全部匹配时补回最近的真实问答及已配对工具记录，跳过客户端已保留的尾部；该恢复路径用于压缩后仍在工具循环或等待交接条件满足的会话。若压缩请求的历史形态与上次交接边界不一致，插件仍登记本次生成的摘要指纹和轮次基线（不缓存未核验尾部），后续只接受该摘要，旧摘要仍被拒绝。每个插件实例在内存中最多保留 16 份脱敏记录，每份最多 48K 估算 token，有效期 2 小时。重启后可校验交接指纹，原始问答只能从客户端提供的历史中取得。
 - Codex 按实际加载的模型目录和客户端设置决定何时压缩。例如，`magpie-models.json` 列出 256,000 tokens、有效比例 95% 时，回合后阈值 `model_post_turn_compact_threshold_percent = 80` 对应约 194,560 tokens。其他自动压缩上限也可能提前触发。插件出站预算单独按 200K 估算。
 - 撞到 `invalid_vault_reference` / `历史上下文引用无效` 时，清理所有历史引用后沿用原 alias 重试一次；撞到 `Incomplete reasoning settings...` 时，清理 reasoning 项后沿用原 alias 重试一次。每次错误类型最多重试一次，耗尽返回 400 `invalid_request`。
 - 上游拦截敏感内容时，插件在原会话先加强脱敏，仍被拦截时再省略旧工具输出（含检查点内的输出）。每步只在正文有变化时重试一次。多次提问时保留最近一次提问后的工具结果，单次长任务保留最后一组工具结果，调用与结果的配对关系始终保留。
@@ -172,9 +172,52 @@ magpie plugin add magpie-pirten-longrun
 - GPT 选择「Pirten API 密钥」，粘贴 OpenAI 分组的密钥后选择 Astra 或 Sol。
 - Neon 选择「Pirten Gemini 4 Neon 分组密钥」，粘贴 Gemini 分组的密钥。刷新 Magpie 模型列表，在 OpenCode 或 Gemini CLI 中选择 `pirten-longrun/gemini-4-neon-high`。
 
-Neon 使用 Gemini 原生接口，支持流式与非流式回复、工具调用、出站脱敏和同一会话严格绑定。GPT Responses 分组支持浏览器 Profile 校验、长程折叠、交接和质量补全。
+Neon 使用 Gemini 原生接口，支持流式与非流式回复、工具调用、出站脱敏和同一会话严格绑定。GPT Responses 分组支持多 key 路由、会话级严格锁定、长程折叠、交接和质量补全；多账号的网页登录态与质量核对由后台自动对齐，普通使用无需配置浏览器 Profile。
 
 本插件使用独立 provider id `pirten-longrun`，不会覆盖已有的 `pirten` / `pirten-2` 配置，也不会自动迁移它们。
+
+## 独立运行时（不依赖 Magpie）
+
+核心逻辑位于 `src/runtime.mjs`，Magpie 入口 `index.mjs` 只是其中一层适配。可以单独启动本地 OpenAI Responses 兼容服务：
+
+```powershell
+# 固定 key 模式：服务端读取上游 Pirten key，客户端只拿随机本地 token
+node scripts/pirten-runtime.mjs --api-key-file C:\keys\d699.key --port 3430 --state-dir C:\pirten-state
+
+# 共用运行时模式：每个 Worker 的 Authorization: Bearer <Pirten key> 就是自己的上游 key
+node scripts/pirten-runtime.mjs --client-keys --port 3430 --state-dir C:\pirten-state
+```
+
+客户端把 `base_url` 指向服务输出的 `<url>/v1`（`/responses`、`/responses/compact`、`/models` 可用），并在 `Authorization: Bearer <clientToken>` 中放入本地 token（固定 key 模式）或该 Worker 自己的 Pirten key（`--client-keys`）。运行时沿用全部会话续跑、别名轮换、历史折叠、预算裁剪、脱敏、内容守卫与 SSE 流式透传；默认 `compactionMode: "local"`，不调用 Magpie 网关。也可用 `npm run pirten-runtime -- --help` 查看参数。
+
+运行时启动时会解析 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`；未显式配置时，在 Windows 上自动读取系统代理并注入 Node 的全局代理分发器，同时保留 `localhost` / `127.0.0.1` 直连。避免 Node `fetch` 默认绕过系统代理直连上游而触发 Cloudflare 地区拦截。
+
+`quality-orchestrator` 的固定 Worker 场景可以直接走独立运行时，每个 Worker 绑定自己的 key 文件：
+
+```powershell
+# 单 Worker / track：--api-key-file 作为默认 key，每轮 send/reply 前重新读取
+node scripts/quality-orchestrator.mjs track send owner/repo 42 --api-key-file C:\keys\d699.key --prompt "<任务>"
+
+# 固定 Worker 池 / mission：worker-1、worker-2 各自绑定不同 key 文件
+node scripts/quality-orchestrator.mjs mission init <repo> --goal "<目标>" --workers 2 `
+  --worker-api-key-file worker-1=C:\keys\d699.key `
+  --worker-api-key-file worker-2=C:\keys\a001.key
+```
+
+每轮派发前都会重新读取对应的 key 文件（所以直接替换文件内容即可在下一轮生效），校验 key 末 4 位与 `--account` / 已绑定账号一致，为该 Worker 启动独立运行时并写入隔离 `CODEX_HOME`（provider 为 `pirten-longrun`，直接使用 Codex 内置 `gpt-6.3-astra` 模型目录）。key 缺失、账号不匹配或运行时启动失败时在启动任何 Worker 前报错；会话/Worker 状态只记录 `runtimeBinding`（key 文件路径、末 4 位、SHA-256 指纹、本地运行时地址等），不记录上游密钥。任务运行中修改了 key 文件后，下一轮前置会使用新 key 并更新绑定审计。
+
+`track` 的批量 JSON 也支持每项独立配置：
+
+```json
+[
+  { "issue": 42, "apiKeyFile": "C:/keys/worker-42.key", "prompt": "..." },
+  { "issue": 58, "apiKeyFile": "C:/keys/a001.key", "prompt": "..." }
+]
+```
+
+同一批次只要任一项启用独立运行时，其余项也必须提供 key 文件或已有 `runtimeBinding`；缺失时在启动任何运行时或 Worker 前以 `worker_account_binding_not_ready` 阻断，不会静默回退 Magpie。
+
+原有的 `--account` / `--gateway-key-file` / Magpie 插件面板仍可使用；需要 Magpie 统一网关、会话级账号锁定或质量记录核对时启用。
 
 ## 插件参数
 
@@ -207,13 +250,13 @@ magpie plugin options magpie-pirten-longrun off
 | `qualityRepairPrompts` | 6 条内置只读短提示 | 质量补全随机抽取的只读短任务指令池 |
 | `qualityRepairPromptPrefix` | `"[quality-repair]"` | 追加到追问指令开头的固定前缀，便于 grep 检索；设为 `""` 可关闭 |
 | `qualityRepairTimeoutMs` | `120000` | 质量修复脚本单次续跑的超时时间（毫秒） |
-| `strictAccountBinding` | `true` | 多账号严格绑定开关：同一会话锁定在发起时的 key（拒绝跨 key 路由与跨 key 重试），且配置多个 key 时强制每把 key 1 对 1 映射到已登录的浏览器 Profile，缺映射或登录态缺失/过期时返回 400 拒绝路由 |
+| `strictAccountBinding` | `true` | 多账号严格绑定开关：同一会话及其子代理/Fork 锁定在发起时的 key（拒绝跨 key 路由与跨 key 重试），不要求浏览器 Profile；质量脚本所需的 key→Profile 对应关系由后台自动对齐，缺失、过期或冲突时 fail-closed。旧的手工 `accountProfiles` 配置继续兼容并优先 |
 | `allowSubagents` | `false` | 子代理支持开关（默认关闭）：关闭时拦截子代理/Guardian 请求（返回 400，零上游出站）并确定性保序剥离主会话 `tools`/`additional_tools` 中的子代理工具，让全部任务在单一主会话内连续完成以最大化 Prompt Cache 命中率；设为 `true` 可临时恢复子代理放行 |
 | `allowLegacyHandoffRecovery` | `false` | 旧版工具交接状态缺少归一化 `replay` 指纹时的兼容恢复开关；仅对精确 hash 失配生效，仍校验交接索引、完整工具配对与真实用户历史，默认严格拒绝 |
 | `contentGuardMode` | `"redact"` | 出站内容守卫：`"off"` 关闭；`"block"` 在发往 Pirten 前本地拦截并返回 400；`"redact"` 在发送前将命中片段替换为空格（默认） |
 | `contentGuardTerms` | `[]` | `block` / `redact` 使用的自定义高风险字面关键词（如组织名、私有域名），不区分大小写，最多 64 项、每项最多 256 字符 |
 | `contentGuardPatterns` | `[]` | `block` / `redact` 使用的自定义正则规则，格式与 `redactPatterns` 相同（字符串或 `{pattern,flags,replacement}`），最多 32 项、模式最多 256 字符 |
-| `accountProfiles` | `{}` | key 末 4 位（或 SHA-256 前缀，禁止填完整 `sk-` 密钥）到浏览器 Profile 的 1 对 1 映射表，例如 `{"d124":"Chrome/Default","182b":"Chrome/Profile 3"}`；可在 LongRun 设置面板编辑，或运行 `npm run pirten-quality -- --map-accounts` 自动生成 |
+| `accountProfiles` | `{}` | 可选的手工映射（旧配置兼容，通常留空即可）：key 末 4 位（或 SHA-256 前缀，禁止填完整 `sk-` 密钥）到浏览器 Profile 的 1 对 1 映射表，例如 `{"d124":"Chrome/Default","182b":"Chrome/Profile 3"}`；显式配置时仍优先采用，自动对齐结果保存在 `account-bindings.json` |
 | `pausedKeys` | `[]` | 暂停使用的 key 列表（填 key 末 4 位或 SHA-256 前缀，禁止填完整 `sk-` 密钥，如 `["182b"]`）；开启后 `auth.usage` 会将已暂停 key 上报为 `used: 100`（「已暂停」）沉底路由、启用 key 上报 `used: 0` 优先路由；若仍被命中则零出站返回带 600 秒 `Retry-After` / `resets_at` 的 `429 rate_limited` 供 Magpie 自动切换其他可用 key，质量脚本（`quality-orchestrator`、`quality-repair`）也会自动跳过。可在 LongRun 设置面板勾选开关或手动编辑 |
 | `redactSecrets` | `true` | 出站自动脱敏开关（布尔值）；设为 `false` 仅关闭本地内置文本脱敏规则，不影响客户端模板占位符改写与上游敏感内容检查 |
 
@@ -237,7 +280,6 @@ Pirten 不支持原生压缩接口。`compactionMode: "model"` 不调用 `/respo
 
 ```bash
 npm run pirten-quality
-npm run pirten-quality -- --map-accounts
 npm run pirten-quality -- --key 182b
 npm run pirten-quality -- --all-accounts
 npm run pirten-quality -- --browser-profile "Profile 1"
@@ -247,6 +289,7 @@ npm run pirten-quality -- --locate --status 不计入 --judged-at "2026-12-30 00
 ```
 
 - **登录态只读发现与多账号聚合**：Token 优先级为 `PIRTEN_AUTH_TOKEN` > `--auth-token-file` / `PIRTEN_AUTH_TOKEN_FILE` > 本机 Chrome / Edge / Brave / Chromium 的 `Local Storage/leveldb` 中 `https://free.pirten.com` 的 `auth_token`。浏览器读取是只读的 LevelDB `.ldb/.log` 解析（支持 Snappy），只匹配该站点该键，不扫描或输出其它站点数据；Token 不写入日志或产物，JSON 输出会移除 `retract_token` / `advisory_token`。多账号场景支持 `--browser-profile <名称>`（或 `PIRTEN_BROWSER_PROFILE`，如 `"Profile 1"` / `"Chrome/Profile 1"`）单查指定浏览器配置，或传 `--all-accounts`（及重复传多个 `--auth-token-file`）自动聚合全部已登录账号并在记录与会话匹配结果中标出所属账号（`account_source`）；`task-runner` 与 `quality-repair` 也透传这些参数。
+- **多账号自动对齐**：严格绑定下，插件在后台优先用各浏览器 Profile 的登录态请求 `GET /api/v1/keys`，读取该网页账号名下 API key 的末 4 位并与 Magpie key 后缀精确匹配（只保存末 4 位，不保存完整 key、不写日志）；仅在该接口不可用或返回结构无法识别时，才回退到 `magpie usage` 与质量记录的时间线关联（至少 2 次命中且领先次优 3 倍）。约 30 分钟后台刷新、6 小时过期；发现证据冲突、重复后缀、网页身份重复或 Profile 退出登录时立即撤销旧映射。`pirten-quality`、`task-runner` 与 `quality-repair` 只信任新鲜且唯一的绑定，缺失、过期、冲突或无法读取时直接 fail-closed，不会猜测或误查其他账号；旧的 `accountProfiles` 手工配置继续有效并优先。诊断可用 `npm run pirten-quality -- --map-accounts`。
 - **浏览器版本 UA 绑定**：Pirten 会把 `auth_token` 与浏览器 UA 绑定；脚本从读取凭据的浏览器 `Last Version` 生成完整 UA（如 Chrome 159，未检测到浏览器时回退 Chrome 159），也可用 `--user-agent` 或 `PIRTEN_USER_AGENT` 覆盖。网络请求自动沿用 `HTTP_PROXY` / `HTTPS_PROXY` / Windows 系统代理（系统代理读取缓存 60 秒）。
 - **会话核对**：`--session <uuid>` 读取本地 Codex rollout 最后一个用户段的最终 `task_complete`。缺少有效时间时停止核对。按远程 `recorded_at` ±2000ms 唯一匹配质量记录，再要求 `verdict=pass`；多条记录落在窗口内会报告 ambiguous，不猜测。远程记录没有 session id，且远程轮次口径与本地不同（常见为远程 `user_turns=4` 而本地真实用户轮次为 2），因此不使用轮数做强制相等匹配。轮询采用有界异步请求与指数退避，分页游标重复会直接报错，不会静默截断结果。
 - **批量列表核对**：`npm run pirten-quality -- --json` 一次返回合并全部分页后的 `summary` 与 `records`。批次验收用 `records[].recorded_at` 与各会话最终 `task_complete` 时间按 ±2 秒唯一匹配，默认不逐会话调用 `--session`；只有单个会话需要专项排障时才使用 `--session`。
@@ -370,7 +413,7 @@ npm run task-runner -- --tasks tasks.json --quality-mode lenient --apply --verif
 - **断点续跑与错误保护**：每步原子写入 `.task-runner-state.json` 并生成带 `codex resume <id>`、`commit`/`commitAfter`、自动提交状态、模型、质量模式/指标与 `git diff --stat` 的 `task-runner-report.md`；`429` 按任务指数退避，普通 `401` / `403` 只标记当前任务失败。`session_blocked_by_cyber_policy` 禁用原会话 ID，显式重试时使用新会话。工程任务超时后，用原清单、状态文件和同一 `--repo-ledger` 加 `--only <id> --retry-failed --apply` 续跑。已记录会话 ID 和成功基线时沿用原会话，已复现失败的测试会在续跑前核对文件摘要；`strict` 下 `commitStatus=deferred` 或远端失败后的任务必须保留原 `--verify-session`、原模型和原任务身份重跑，缺质量门时直接跳过且不会提交。
 - **账号暂停**。收到“API 调用暂停到 HH:mm”时，同账号停止派发、复核和自动续跑。恢复时间按北京时间解析，多个响应取最晚值。独立运行的 `task-runner` 返回 `waiting_gate` 和 `retryAt`，到期后用原清单和状态文件加 `--retry-failed --apply` 继续。编排器的 `daemon` 和持续运行的 `track` 会自动等待。恢复时先派一个任务，再逐步恢复并发。
 - **优雅停止**：传 `--stop-file <file>` 或在运行中向 `task-runner` 发送 `SIGINT`/`SIGTERM`。每次从待执行队列取任务前检查停止请求，停止派发新任务；已启动任务继续完成首轮、复核、验收、质量续审、远程结算与适用自动提交。返回值与报告记录 `stopped_gracefully`、`stopReason`、`startedTaskCount`、`notStartedTaskIds`，未启动任务保持 `pending`，不记失败。
-- **待核复检与账号来源校验（`strict`）**：`--retry-unresolved` 只对已 `done` 但远端结算缺失/待核/接口错误的原会话重新核验，不重复执行任务；`--expected-account-source <source>` 在远端记录或插件会话 owner 与预期 Profile 不一致时返回 `account_mismatch`；会话 owner 缺失、读取失败或解析不到 Profile 也按错配 fail-closed，不把错配记录当作通过。`lenient` 不调用远程质量接口、不做账号来源校验，也不因远端待核暂停。`--gateway-api-key-file <file>` 让隔离 CODEX_HOME 使用该账号专属 Magpie 网关 key，而不是宿主 `auth.json`。
+- **待核复检与账号来源校验（`strict`）**：`--retry-unresolved` 只对已 `done` 但远端结算缺失/待核/接口错误的原会话重新核验，不重复执行任务；`--expected-account-source <source>` 在远端记录或插件会话 owner 与预期 Profile 不一致时返回 `account_mismatch`；会话 owner 缺失、读取失败、Profile 绑定缺失/过期/冲突或无法唯一解析时也按错配 fail-closed，不把错配记录当作通过。`lenient` 不调用远程质量接口、不做账号来源校验，也不因远端待核暂停。`--gateway-api-key-file <file>` 让隔离 CODEX_HOME 使用该账号专属 Magpie 网关 key，而不是宿主 `auth.json`。
 
 ## 多轮无人值守编排器
 
